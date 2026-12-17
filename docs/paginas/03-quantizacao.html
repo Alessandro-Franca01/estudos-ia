@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantização de modelos de IA</title>
+<meta name="claude:search" content="Página de estudo em português sobre quantização de modelos de IA e LLMs: float32, float16, bfloat16, int8, 4 bits e 2 bits, escala e blocos, níveis do GGUF (Q8_0, Q4_K_M, Q2_K), GPTQ, AWQ, bitsandbytes, perplexidade e quanto se perde de qualidade. Tem testes de fixação com respostas escondidas e um projeto prático em Python que quantiza um tensor do Qwen2.5 na mão e compara o modelo em 4 precisões na CPU.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/estilo.css">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+<div class="wrap grid">
+  <div>
+    <span class="tag">Trilha de estudos · Página 3 de 10</span>
+    <h1>Quantização: o mesmo modelo, menos bits</h1>
+    <p>Quantizar é guardar cada peso com menos bits, por exemplo de 32 para 4. O arquivo encolhe, cabe na RAM e roda mais rápido na CPU, em troca de um pouco de qualidade. Aqui você aprende quanto se ganha, quanto se perde e como ler nomes como <code>Q4_K_M</code>.</p>
+    <p class="small" style="color:inherit;opacity:.85">Tempo de leitura: uns 35 minutos. Projeto prático: uns 30 minutos na CPU do seu Windows.</p>
+  </div>
+  <div class="path" aria-label="O mesmo modelo Qwen2.5 0.5B em precisões diferentes">
+    <div class="stage"><b>1. Treino</b>
+      <div class="box">float32<small>32 bits por peso · 4 bytes</small></div>
+      <div class="arrow">↓ metade</div>
+      <div class="box">bfloat16<small>16 bits · como o Qwen é publicado</small></div>
+    </div>
+    <div class="stage"><b>2. Quantizado</b>
+      <div class="box p">Q8_0<small>~8,5 bits · quase sem perda</small></div>
+      <div class="box e">Q4_K_M<small>~4,5 a 5 bits · o ponto doce</small></div>
+    </div>
+    <div class="stage"><b>3. Extremo</b>
+      <div class="box p">Q2_K<small>~2,6 bits no papel · no Qwen 0.5B o arquivo "q2_k" deu 5,2 bits (veja o projeto)</small></div>
+      <div class="arrow">menos bits = menor e mais rápido, porém mais erro</div>
+    </div>
+  </div>
+</div>
+</header>
+
+<nav aria-label="Seções"><div class="scroll">
+<a href="#bits">1. Bits e precisão</a><a href="#como">2. Como quantizar</a><a href="#gguf">3. Níveis do GGUF</a><a href="#outros">4. Outros métodos</a><a href="#projeto">Projeto prático</a><a href="#resumo">Resumo</a><a href="#fontes">Fontes</a><a href="../index.html">← Trilha</a>
+</div></nav>
+
+<!-- ===================== 1 ===================== -->
+<section class="band" id="bits"><div class="wrap">
+<h2>1. Bits, bytes e precisão</h2>
+<div class="txt">
+<p>Na página 1 vimos a conta de bolso: <b>memória ≈ parâmetros × bytes por número</b>. Os parâmetros não dá para mudar sem retreinar. Os <b>bytes por número</b>, sim: é isso que a quantização faz.</p>
+<p>Analogia: anotar preços com centavos (R$ 12,37) ou arredondar para o real (R$ 12). O caderno fica menor e quase sempre a conta final continua parecida. Mas, se arredondar para a dezena (R$ 10), os erros começam a se acumular.</p>
+</div>
+
+<table class="stack">
+<thead><tr><th>Tipo</th><th>Bits</th><th>Como é por dentro</th><th>Onde aparece</th></tr></thead>
+<tbody>
+<tr><td><b>float32</b> (fp32)</td><td>32</td><td>1 bit de sinal, 8 de expoente (o tamanho), 23 de mantissa (os detalhes)</td><td>Treino clássico; o padrão do PyTorch</td></tr>
+<tr><td><b>float16</b> (fp16)</td><td>16</td><td>1 + 5 + 10. Mais detalhe que o bf16, mas não passa de 65.504 (estoura com números grandes)</td><td>Inferência em GPU</td></tr>
+<tr><td><b>bfloat16</b> (bf16)</td><td>16</td><td>1 + 8 + 7. Mesmo alcance do fp32, menos detalhe</td><td>Treino e publicação de LLMs (o Qwen vem assim)</td></tr>
+<tr><td><b>int8</b></td><td>8</td><td>Inteiro de −128 a 127 + uma <b>escala</b> para voltar ao valor real</td><td>Q8_0, bitsandbytes 8-bit, ONNX int8</td></tr>
+<tr><td><b>int4</b></td><td>4</td><td>Inteiro de −8 a 7 + escala. Só 16 valores possíveis!</td><td>Q4 do GGUF, GPTQ, AWQ, NF4</td></tr>
+<tr><td><b>2 a 3 bits</b></td><td>2–3</td><td>4 a 8 valores possíveis + escala</td><td>Q2_K, Q3_K, IQ2: só quando não há outro jeito</td></tr>
+</tbody></table>
+
+<div class="note"><b>A conta para um modelo de 7 bilhões de parâmetros (só os pesos):</b> fp32 ≈ 28 GB · bf16 ≈ 14 GB · int8 ≈ 7 GB · 4 bits ≈ 3,5 a 4,5 GB. Com 16 GB de RAM, só a versão de 4 bits cabe com folga para o resto do sistema.</div>
+
+<h3>Por que fica mais rápido na CPU</h3>
+<p class="txt">Gerar texto é, na maior parte, <b>ler os pesos da memória</b>: para cada token novo, o modelo inteiro passa pelo processador. Com menos bytes por peso, cada token exige menos leitura da RAM. Por isso um modelo de 4 bits costuma gerar tokens bem mais rápido do que em fp16 na mesma CPU, mesmo tendo que "desembrulhar" os números antes da conta.</p>
+
+<div class="quiz">
+<h3>Teste de fixação 1</h3>
+<ol>
+<li>Quanto ocupam os pesos de um modelo de 8 bilhões de parâmetros em 4 bits (sem contar escalas)?
+<ul><li>a) 2 GB</li><li>b) 4 GB</li><li>c) 8 GB</li><li>d) 16 GB</li></ul>
+<details><summary>Ver resposta</summary><div><b>b.</b> 8 bilhões × 0,5 byte (4 bits) = 4 GB. Com as escalas e as camadas mantidas em precisão maior, os arquivos reais ficam um pouco acima.</div></details></li>
+<li>fp16 e bf16 têm os mesmos 16 bits. Qual a diferença prática?
+<details><summary>Ver resposta</summary><div>O bf16 tem o mesmo alcance do fp32 (não estoura com números grandes), mas guarda menos detalhe. O fp16 guarda mais detalhe, mas só vai até 65.504. Para treinar LLMs, o bf16 dá menos dor de cabeça.</div></details></li>
+<li>Por que um modelo quantizado gera tokens mais rápido na CPU?
+<details><summary>Ver resposta</summary><div>Porque a geração é limitada pela leitura dos pesos na memória. Menos bytes por peso = menos dados para ler a cada token.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 2 ===================== -->
+<section class="band alt" id="como"><div class="wrap">
+<h2>2. Como se quantiza: escala e blocos</h2>
+<div class="txt">
+<p>A ideia básica cabe em três linhas. Para um grupo de pesos:</p>
+<ol>
+<li>Ache o maior valor absoluto do grupo (ex.: 0,08).</li>
+<li>Calcule a <b>escala</b>: esse maior valor dividido pelo maior inteiro disponível (em 4 bits, 7). Escala = 0,08 / 7 ≈ 0,0114.</li>
+<li>Cada peso vira <b>round(peso / escala)</b>, um inteiro de −8 a 7. Para usar, faz-se o caminho de volta: inteiro × escala.</li>
+</ol>
+<p>O erro vem do arredondamento: o peso 0,0300 vira round(0,0300 / 0,0114) = 3, que volta como 3 × 0,0114 = 0,0343.</p>
+</div>
+
+<div class="anat" aria-label="Um bloco quantizado do GGUF Q4_0">
+  <div class="a" style="width:22%">Escala<small>1 número de 16 bits por bloco</small></div>
+  <div class="c">32 inteiros de 4 bits<small>os pesos arredondados. Total: (16 + 32 × 4) / 32 = 4,5 bits por peso</small></div>
+</div>
+
+<ul class="txt">
+<li><b>Por que blocos?</b> Se uma escala só servisse para o tensor inteiro, um único peso gigante (um <i>outlier</i>) faria a escala ficar enorme, e todos os pesos pequenos virariam 0. Com uma escala a cada 32 pesos, o estrago fica preso ao bloco. Você mede isso no projeto prático.</li>
+<li><b>PTQ</b> (quantização pós-treino): quantiza um modelo já treinado. É o que quase todo mundo faz, inclusive o GGUF.</li>
+<li><b>QAT</b> (treino ciente da quantização): o modelo treina já "sabendo" que vai ser arredondado. Dá resultado melhor, mas custa um treino.</li>
+<li><b>Calibração / imatrix</b>: rodar um texto de exemplo para descobrir quais pesos importam mais e arredondar esses com mais cuidado. GPTQ, AWQ e os GGUF "imatrix" fazem isso.</li>
+</ul>
+
+<div class="code"><div class="lbl">Quantizar e desquantizar um bloco em 4 bits (PyTorch)</div><pre><code data-src="s1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s1">import torch
+bloco = torch.tensor([0.0300, -0.0800, 0.0050, 0.0620])
+escala = bloco.abs().max() / 7                      # 4 bits: inteiros de -8 a 7
+q = torch.round(bloco / escala).clamp(-8, 7)        # tensor([ 3., -7.,  0.,  5.])
+print(q, q * escala)                                # volta: [0.0343, -0.0800, 0.0000, 0.0571]</script>
+
+<div class="quiz">
+<h3>Teste de fixação 2</h3>
+<ol>
+<li>Num bloco de 4 bits o maior peso é 0,14. Qual a escala, e que inteiro recebe o peso 0,05?
+<details><summary>Ver resposta</summary><div>Escala = 0,14 / 7 = 0,02. O peso 0,05 vira round(0,05 / 0,02) = round(2,5) = 2 (o PyTorch arredonda empates para o par), que volta como 0,04.</div></details></li>
+<li>Por que o GGUF usa uma escala para cada bloco de 32 pesos, e não uma para o tensor todo?
+<details><summary>Ver resposta</summary><div>Para que um peso muito grande (outlier) só atrapalhe o próprio bloco. Com uma escala única, ele "esmaga" todos os pesos pequenos do tensor para zero.</div></details></li>
+<li>Qual a diferença entre PTQ e QAT?
+<details><summary>Ver resposta</summary><div>PTQ quantiza depois do treino, rápido e barato. QAT treina simulando o arredondamento, para o modelo se acostumar; fica melhor, mas custa um treino.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 3 ===================== -->
+<section class="band" id="gguf"><div class="wrap">
+<h2>3. Os níveis do GGUF: como ler <code>Q4_K_M</code></h2>
+<div class="txt">
+<p>Na página 2 você viu o GGUF, o formato do llama.cpp e do Ollama. Os repositórios de GGUF trazem o mesmo modelo em vários níveis. O nome se lê assim:</p>
+</div>
+<div class="bula">
+  <div class="card g"><h4>Q4_K_M <span>como ler</span></h4><dl>
+  <dt>Q4</dt><dd>A maioria dos pesos tem 4 bits.</dd>
+  <dt>_K</dt><dd>"K-quant": blocos dentro de super-blocos de 256 pesos, com escalas também quantizadas. Erra menos que o tipo antigo no mesmo tamanho.</dd>
+  <dt>_M</dt><dd>Mistura <b>M</b>édia: algumas camadas mais sensíveis ficam com mais bits (ex.: 6). Há também <b>_S</b> (pequena) e <b>_L</b> (grande).</dd></dl></div>
+  <div class="card"><h4>Q8_0 / Q4_0 <span>tipo antigo</span></h4><dl>
+  <dt>O que é</dt><dd>Blocos de 32 pesos com uma escala de 16 bits, exatamente como na seção 2. Q8_0 ≈ 8,5 e Q4_0 ≈ 4,5 bits por peso.</dd>
+  <dt>Quando usar</dt><dd>Q8_0 quando sobra RAM e você quer qualidade quase igual ao original. O Q4_0 hoje perde para o Q4_K_M.</dd></dl></div>
+  <div class="card"><h4>IQ2_XS, IQ3_M… <span>I-quants</span></h4><dl>
+  <dt>O que é</dt><dd>Tipos mais novos que usam truques (tabelas de valores e importância via imatrix) para ir abaixo de 4 bits com menos estrago.</dd>
+  <dt>Atenção</dt><dd>Costumam ser mais lentos na CPU que os K-quants. Úteis para modelos grandes que não caberiam de outro jeito.</dd></dl></div>
+</div>
+
+<h3>Qual escolher</h3>
+<table class="stack">
+<thead><tr><th>Nível</th><th>Bits por peso (aprox.)</th><th>Qualidade</th><th>Use quando</th></tr></thead>
+<tbody>
+<tr><td><b>F16 / BF16</b></td><td>16</td><td>Referência</td><td>Vai converter ou quantizar depois; não para rodar no dia a dia</td></tr>
+<tr><td><b>Q8_0</b></td><td>8,5</td><td>Praticamente igual</td><td>Modelos pequenos (até ~3B) e sobra RAM</td></tr>
+<tr><td><b>Q6_K / Q5_K_M</b></td><td>5,5–6,6</td><td>Perda muito pequena</td><td>Querendo qualidade com bom tamanho</td></tr>
+<tr><td><b>Q4_K_M</b></td><td>~4,8</td><td>Perda pequena</td><td><b>Padrão recomendado</b> para a maioria dos casos (é o que o Ollama costuma baixar)</td></tr>
+<tr><td><b>Q3_K_M / Q2_K</b></td><td>2,6–3,9</td><td>Perda grande, piora muito em modelos pequenos</td><td>Só se o modelo grande não couber de outro jeito</td></tr>
+</tbody></table>
+<div class="note warn"><b>Modelos pequenos sofrem mais.</b> Um modelo de 70B em 3 bits ainda pode ser bom; um de 0,5B em 2 bits fica bem pior. Quanto menos parâmetros, menos "folga" para absorver o arredondamento.</div>
+<div class="note warn"><b>O nome do arquivo não garante o tipo de cada tensor.</b> Os K-quants (Q2_K a Q6_K) trabalham em super-blocos de 256 pesos por linha. Se a linha de um tensor não for múltiplo de 256, o llama.cpp troca por outro tipo (por exemplo, Q2_K/Q3_K → IQ4_NL e Q4_K → Q5_0). Isso acontece em modelos pequenos como o Qwen2.5 0.5B, cujas linhas têm 896 pesos. Para saber o que você baixou, olhe os tensores: o visualizador de GGUF do Hugging Face mostra, e o Passo 3 do projeto também.</div>
+<div class="note"><b>Exemplo real no Hugging Face:</b> <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/tree/main">Qwen/Qwen2.5-0.5B-Instruct-GGUF</a> tem o modelo em 9 níveis, de <code>fp16</code> (1.208 MB) a <code>q2_k</code> (396 MB). Repare que o q2_k não tem 1/8 do tamanho do fp16. Abrimos o arquivo no projeto prático: ele quase não tem pesos em 2 bits.</div>
+
+<div class="code"><div class="lbl">Quantizar você mesmo com o llama.cpp (a partir de um GGUF F16)</div><pre><code data-src="s2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s2">llama-quantize modelo-f16.gguf modelo-Q4_K_M.gguf Q4_K_M</script>
+
+<div class="quiz">
+<h3>Teste de fixação 3</h3>
+<ol>
+<li>O que significa cada parte de <code>Q5_K_S</code>?
+<details><summary>Ver resposta</summary><div>Q5 = a maioria dos pesos com 5 bits; K = K-quant (super-blocos com escalas quantizadas); S = mistura pequena (menos camadas com bits extras, arquivo menor).</div></details></li>
+<li>Você tem 16 GB de RAM e quer rodar um modelo de 8B no Ollama. Qual nível tentar primeiro?
+<ul><li>a) F16</li><li>b) Q8_0</li><li>c) Q4_K_M</li><li>d) Q2_K</li></ul>
+<details><summary>Ver resposta</summary><div><b>c.</b> Fica com uns 5 GB e sobra RAM para o sistema e para o contexto. O Q8_0 (~8,5 GB) até cabe, mas fica apertado; o F16 (~16 GB) não cabe.</div></details></li>
+<li>Por que um modelo de 0,5B em Q2_K fica muito pior do que um de 70B em Q2_K?
+<details><summary>Ver resposta</summary><div>Modelos grandes têm muitos parâmetros "redundantes", que absorvem o erro de arredondamento. Nos pequenos cada peso pesa mais e o erro aparece direto na resposta.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 4 ===================== -->
+<section class="band alt" id="outros"><div class="wrap">
+<h2>4. Outros métodos que você vai encontrar</h2>
+<div class="bula">
+<div class="card"><h4>GPTQ <span>4 bits · GPU</span></h4><dl>
+<dt>O que é</dt><dd>Quantização pós-treino que usa um texto de calibração para corrigir o erro camada por camada.</dd>
+<dt>Onde roda</dt><dd>Principalmente GPU (vLLM, transformers com <code>gptqmodel</code>).</dd>
+<dt>No seu PC</dt><dd>Não é o caminho para CPU. No Colab (T4), sim.</dd></dl></div>
+<div class="card"><h4>AWQ <span>4 bits · GPU</span></h4><dl>
+<dt>O que é</dt><dd>"Activation-aware": protege os poucos pesos que mais influenciam as ativações e quantiza o resto.</dd>
+<dt>Onde roda</dt><dd>GPU (vLLM, transformers). Repositórios terminam em <code>-AWQ</code>.</dd></dl></div>
+<div class="card g"><h4>bitsandbytes <span>8 e 4 bits · QLoRA</span></h4><dl>
+<dt>O que é</dt><dd>Quantiza "na hora de carregar" com <code>load_in_8bit</code> / <code>load_in_4bit</code>. O tipo <b>NF4</b> foi feito para pesos com distribuição normal.</dd>
+<dt>Para que serve</dt><dd>O <b>QLoRA</b>: fazer fine-tuning de um modelo grande em 4 bits numa GPU pequena, como a T4 do Colab (página 4).</dd></dl></div>
+<div class="card"><h4>int8 do ONNX / OpenVINO <span>CPU</span></h4><dl>
+<dt>O que é</dt><dd>Quantização de pesos (e às vezes das ativações) para int8, para rodar rápido em CPU.</dd>
+<dt>Ligação</dt><dd>Na página 2, a variação OpenVINO já mostrou o FP16 pela metade do tamanho. Vozes do Piper também têm versões menores.</dd></dl></div>
+</div>
+<p class="txt small" style="color:inherit">Termos extras: <b>W4A16</b> quer dizer pesos (<i>weights</i>) em 4 bits e contas (<i>activations</i>) em 16 bits, o caso mais comum. Também dá para quantizar o <b>cache KV</b> (a memória da conversa), o que economiza RAM em contextos longos.</p>
+
+<div class="quiz">
+<h3>Teste de fixação 4</h3>
+<ol>
+<li>Você quer fazer fine-tuning de um modelo de 7B no Colab gratuito (T4, 15 GB). Qual método de quantização ajuda?
+<details><summary>Ver resposta</summary><div>bitsandbytes em 4 bits (NF4) com LoRA, ou seja, QLoRA. O modelo fica em uns 4 a 5 GB e só os adaptadores pequenos são treinados.</div></details></li>
+<li>Você achou um repositório <code>...-AWQ</code> e outro <code>...-GGUF</code> do mesmo modelo. Qual baixar para rodar no seu PC sem GPU?
+<details><summary>Ver resposta</summary><div>O GGUF, que roda na CPU com llama.cpp, Ollama ou LM Studio. O AWQ é pensado para GPU.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== PROJETO ===================== -->
+<section class="band proj" id="projeto"><div class="wrap">
+<h2>Projeto prático: o Qwen em 4 precisões</h2>
+<p class="txt"><b>Objetivo:</b> quantizar na mão um tensor real do Qwen2.5 0.5B para ver o arredondamento acontecer; depois carregar o modelo inteiro em bf16, Q8_0, Q4_K_M e Q2_K e medir tamanho, perplexidade e qualidade das respostas.</p>
+<div class="meta">
+<div><b>Tempo</b>uns 30 minutos (a maior parte é download)</div>
+<div><b>Onde roda</b>seu PC Windows, só CPU</div>
+<div><b>Custo</b>grátis</div>
+<div><b>Downloads</b>GGUF Q8_0 (644 MB), Q4_K_M (469 MB) e Q2_K (396 MB) de <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF">Qwen2.5-0.5B-Instruct-GGUF</a>; o original (988 MB) você já baixou na página 1</div>
+<div><b>RAM</b>~3 GB livres (um modelo por vez)</div>
+</div>
+
+<h3>Pré-requisitos e instalação</h3>
+<p>Python 3.10 ou mais novo. Numa pasta vazia, por exemplo <code>C:\estudos\quantizacao</code>:</p>
+<div class="code"><pre><code data-src="p0"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p0">python -m venv .venv
+.venv\Scripts\activate
+pip install torch safetensors transformers gguf accelerate numpy</script>
+
+<h3>Passo 1: <code>quantizar_na_mao.py</code></h3>
+<p>Pega um tensor de verdade do Qwen (lendo só ele do <code>.safetensors</code>, como na página 2) e quantiza em 8, 4, 3 e 2 bits, do mesmo jeito que o Q8_0/Q4_0 do GGUF.</p>
+<div class="code"><div class="lbl">quantizar_na_mao.py</div><pre><code data-src="p1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p1"># quantizar_na_mao.py — quantização feita "na mão" num tensor de verdade do Qwen2.5 0.5B
+# Usa o model.safetensors baixado na página 1 (se não tiver, baixa 988 MB).
+import torch
+from huggingface_hub import hf_hub_download
+from safetensors import safe_open
+
+caminho = hf_hub_download("Qwen/Qwen2.5-0.5B-Instruct", "model.safetensors")
+NOME = "model.layers.0.mlp.down_proj.weight"
+with safe_open(caminho, framework="pt") as f:          # lê só este tensor (página 2!)
+    w = f.get_tensor(NOME).float()
+print(f"Tensor {NOME}: forma {tuple(w.shape)} =", f"{w.numel():,} pesos".replace(",", "."))
+print(f"Menor {w.min().item():.4f} | maior {w.max().item():.4f} | média do |peso| {w.abs().mean().item():.4f}")
+
+
+def quantizar(w, bits, bloco=32):
+    """Igual à ideia do Q8_0/Q4_0 do GGUF: cada bloco de 32 pesos ganha uma escala própria."""
+    v = w.reshape(-1, bloco)
+    maxq = 2 ** (bits - 1) - 1                          # 127 (8 bits), 7 (4 bits), 1 (2 bits)
+    escala = v.abs().amax(dim=1, keepdim=True) / maxq   # o maior peso do bloco vira o maior inteiro
+    q = torch.round(v / escala).clamp(-maxq - 1, maxq)  # agora são inteiros pequenos
+    return q, escala
+
+
+def erro(w, w2):
+    return ((w - w2).norm() / w.norm()).item()          # erro relativo: 0 = idêntico
+
+
+# 1) Um bloco por dentro
+q, escala = quantizar(w, 4)
+print("\nPrimeiro bloco, 6 pesos, em 4 bits:")
+print("  original    :", [round(x, 4) for x in w.flatten()[:6].tolist()])
+print("  inteiros    :", [int(x) for x in q[0, :6].tolist()], f"(escala do bloco = {escala[0].item():.5f})")
+print("  recuperado  :", [round(x, 4) for x in (q[0, :6] * escala[0]).tolist()])
+
+# 2) Comparar precisões: bits por peso, tamanho e erro
+print("\nFormato          bits/peso   tamanho deste tensor   erro relativo")
+for nome, dtype in [("float32", torch.float32), ("float16", torch.float16), ("bfloat16", torch.bfloat16)]:
+    w2 = w.to(dtype).float()
+    bits = torch.finfo(dtype).bits
+    print(f"{nome:<16} {bits:>9}   {w.numel() * bits / 8 / 2**20:>17.2f} MB   {erro(w, w2):>13.5f}")
+for bits in (8, 4, 3, 2):
+    q, escala = quantizar(w, bits)
+    w2 = (q * escala).reshape(w.shape)
+    bpp = bits + 16 / 32                                # + uma escala de 16 bits a cada 32 pesos
+    print(f"int{bits} em blocos de 32 {bpp:>4.1f}   {w.numel() * bpp / 8 / 2**20:>17.2f} MB   {erro(w, w2):>13.5f}")
+
+# 3) Por que blocos? Uma escala só para o tensor inteiro
+q, escala = quantizar(w, 4, bloco=w.numel())
+print(f"\nint4 com UMA escala para tudo: erro {erro(w, (q * escala).reshape(w.shape)):.5f}"
+      "  (um peso gigante estraga a escala de todos)")</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o1">Tensor model.layers.0.mlp.down_proj.weight: forma (896, 4864) = 4.358.144 pesos
+Menor -0.3047 | maior 0.3027 | média do |peso| 0.0141
+
+Primeiro bloco, 6 pesos, em 4 bits:
+  original    : [-0.0079, 0.0081, 0.0292, 0.0064, -0.0075, -0.0109]
+  inteiros    : [-1, 1, 5, 1, -1, -2] (escala do bloco = 0.00565)
+  recuperado  : [-0.0057, 0.0057, 0.0283, 0.0057, -0.0057, -0.0113]
+
+Formato          bits/peso   tamanho deste tensor   erro relativo
+float32                 32               16.62 MB         0.00000
+float16                 16                8.31 MB         0.00000
+bfloat16                16                8.31 MB         0.00000
+int8 em blocos de 32  8.5                4.42 MB         0.00573
+int4 em blocos de 32  4.5                2.34 MB         0.10393
+int3 em blocos de 32  3.5                1.82 MB         0.24112
+int2 em blocos de 32  2.5                1.30 MB         0.66224
+
+int4 com UMA escala para tudo: erro 0.66313  (um peso gigante estraga a escala de todos)</script>
+<p><b>O que observar:</b> com 8 bits o erro é de 0,6% (quase nada); com 4 bits, 10%; com 2 bits, 66%. No primeiro bloco, pesos diferentes como -0,0079 e -0,0075 viraram o mesmo inteiro (-1): é a perda de detalhe. As linhas de float16 e bfloat16 deram erro zero porque o Qwen já é publicado em bfloat16, e os dois tipos guardam esses valores sem perda. A última linha prova por que existem blocos: com uma escala só para os 4,3 milhões de pesos, o erro do int4 sobe de 10% para 66%. Nosso int2 simples só usa 3 valores (−1, 0, 1); os tipos de 2 bits de verdade (Q2_K, IQ2) são mais espertos e erram menos.</p>
+
+<h3>Passo 2: <code>comparar_gguf.py</code></h3>
+<p><b>Perplexidade</b> é exp(perda média) num texto: diz "entre quantos tokens, em média, o modelo ficou em dúvida". Quanto menor, melhor. Comparar a perplexidade do mesmo texto em precisões diferentes é o jeito mais usado de medir o estrago da quantização.</p>
+<div class="code"><div class="lbl">comparar_gguf.py</div><pre><code data-src="p2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p2"># comparar_gguf.py — o mesmo Qwen2.5 0.5B em 4 precisões: tamanho e qualidade
+# Downloads na 1ª vez: Q8_0 (644 MB), Q4_K_M (469 MB), Q2_K (396 MB). RAM: ~3 GB.
+# Obs.: a transformers "desquantiza" o GGUF para float32 ao carregar. Então aqui medimos a
+# QUALIDADE (o arredondamento continua nos pesos), não a velocidade nem a RAM do GGUF.
+import gc, math, os, time
+import torch
+from huggingface_hub import hf_hub_download
+from transformers import AutoTokenizer, AutoModelForCausalLM
+
+ORIGINAL = "Qwen/Qwen2.5-0.5B-Instruct"
+GGUF = "Qwen/Qwen2.5-0.5B-Instruct-GGUF"
+VERSOES = [
+    ("bf16 (original)", None),
+    ("Q8_0", "qwen2.5-0.5b-instruct-q8_0.gguf"),
+    ("Q4_K_M", "qwen2.5-0.5b-instruct-q4_k_m.gguf"),
+    ("Q2_K", "qwen2.5-0.5b-instruct-q2_k.gguf"),
+]
+TEXTO = ("O Brasil é o maior país da América do Sul. A capital é Brasília, inaugurada em 1960, "
+         "e a cidade mais populosa é São Paulo. O país tem 26 estados e um Distrito Federal. "
+         "A língua oficial é o português. O rio Amazonas, que corta o norte do país, é um dos "
+         "maiores rios do mundo. A economia brasileira é diversificada: agricultura, indústria e "
+         "serviços têm papel importante. Café, soja e minério de ferro estão entre os principais "
+         "produtos de exportação.")
+PERGUNTA = "Explique em uma frase o que é fotossíntese."
+
+tok = AutoTokenizer.from_pretrained(ORIGINAL)
+ids_texto = tok(TEXTO, return_tensors="pt").input_ids
+ids_capital = tok("A capital do Brasil é a cidade de", return_tensors="pt").input_ids
+chat = tok.apply_chat_template([{"role": "user", "content": PERGUNTA}], tokenize=False, add_generation_prompt=True)
+entrada = tok(chat, return_tensors="pt")
+
+tabela = []
+for nome, arquivo in VERSOES:
+    t = time.perf_counter()
+    if arquivo is None:
+        caminho = hf_hub_download(ORIGINAL, "model.safetensors")
+        modelo = AutoModelForCausalLM.from_pretrained(ORIGINAL, dtype=torch.float32)
+    else:
+        caminho = hf_hub_download(GGUF, arquivo)
+        modelo = AutoModelForCausalLM.from_pretrained(GGUF, gguf_file=arquivo, dtype=torch.float32)
+    modelo.eval()
+    mb = os.path.getsize(caminho) / 1e6
+    print(f"\n=== {nome}: arquivo de {mb:.0f} MB (carregado em {time.perf_counter() - t:.0f} s)")
+
+    with torch.no_grad():
+        # Perplexidade: exp(perda média) num texto que o modelo não escolheu. Menor = melhor.
+        ppl = math.exp(modelo(ids_texto, labels=ids_texto).loss.item())
+        probs = torch.softmax(modelo(ids_capital).logits[0, -1], dim=-1)
+        top = torch.topk(probs, 3)
+        saida = modelo.generate(**entrada, max_new_tokens=40, do_sample=False, pad_token_id=tok.eos_token_id)
+    resposta = tok.decode(saida[0, entrada.input_ids.shape[1]:], skip_special_tokens=True).strip()
+    apostas = ", ".join(f"{tok.decode([int(i)])!r} {p.item():.0%}" for p, i in zip(top.values, top.indices))
+    print(f"Perplexidade no texto: {ppl:.2f}")
+    print(f"'...a cidade de' ->  {apostas}")
+    print(f"Resposta: {resposta}")
+    tabela.append((nome, mb, ppl))
+    del modelo
+    gc.collect()
+
+print("\nResumo           Arquivo   Perplexidade")
+for nome, mb, ppl in tabela:
+    print(f"{nome:<16} {mb:>5.0f} MB   {ppl:>8.2f}")</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o2">=== bf16 (original): arquivo de 988 MB (carregado em 3 s)
+Perplexidade no texto: 4.60
+'...a cidade de' ->  ' São' 30%, ' Rio' 7%, ' Cur' 6%
+Resposta: Fotossíntese é um processo biológico fundamental que ocorre na vida de muitas espécies de plantas e animais. Este processo envolve a transformação do ácido
+
+=== Q8_0: arquivo de 676 MB (carregado em 20 s)
+Perplexidade no texto: 4.59
+'...a cidade de' ->  ' São' 28%, ' Rio' 12%, ' Bras' 7%
+Resposta: Fotossíntese é a síntese de ácidos e bases através da fotossíntese, que é a síntese de ácidos e bases através da fot
+
+=== Q4_K_M: arquivo de 491 MB (carregado em 21 s)
+Perplexidade no texto: 4.75
+'...a cidade de' ->  ' São' 34%, ' Rio' 12%, ' Bras' 8%
+Resposta: Fotossíntese é a dinâmica biológica que ocorre durante a fotosíntese, um processo fundamental na vida do ser humano. Esta dinâmica envolve a transform
+
+=== Q2_K: arquivo de 415 MB (carregado em 21 s)
+Perplexidade no texto: 5.17
+'...a cidade de' ->  ' São' 27%, ' Rio' 8%, ' Bras' 6%
+Resposta: Fotossíntese é a processamento de energia em uma planta ou um organismo, que é transformado em energia fotossíntica. Este processo é extremamente importante para a
+
+Resumo           Arquivo   Perplexidade
+bf16 (original)    988 MB       4.60
+Q8_0               676 MB       4.59
+Q4_K_M             491 MB       4.75
+Q2_K               415 MB       5.17</script>
+<p><b>O que observar:</b> o <b>Q8_0</b> ficou igual ao original (perplexidade 4,59 contra 4,60, diferença de arredondamento). O <b>Q4_K_M</b> piorou pouco (+3%) com metade do tamanho. O <b>Q2_K</b> piorou mais (+12%) e a resposta ficou mais confusa ("energia fotossíntica"). Mas atenção: nenhuma versão acertou a capital, e todas as respostas sobre fotossíntese têm erros. Um modelo de 0,5B já é fraco no original, e a quantização só soma um pouco de erro. Os tamanhos também surpreendem: o "q2_k" tem 415 MB, não ~1/6 de 988 MB. O Passo 3 explica por quê. Por fim, a transformers desquantiza tudo para float32 ao carregar (por isso cada versão demorou ~20 s e usou a mesma RAM): aqui medimos qualidade, não velocidade.</p>
+
+<h3>Passo 3: <code>espiar_gguf.py</code> (o que tem dentro de cada GGUF)</h3>
+<p>No Passo 2 o "q2_k" ficou com 415 MB, longe de 1/6 do original. Este script lê o tipo de cada tensor dentro dos arquivos.</p>
+<div class="code"><div class="lbl">espiar_gguf.py</div><pre><code data-src="p4"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p4"># espiar_gguf.py — o que tem DE VERDADE dentro de cada GGUF (tipo de cada tensor)
+# Usa os arquivos baixados pelo comparar_gguf.py.
+from collections import Counter
+from huggingface_hub import hf_hub_download
+from gguf import GGUFReader
+
+for arquivo in ["qwen2.5-0.5b-instruct-q8_0.gguf",
+                "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+                "qwen2.5-0.5b-instruct-q2_k.gguf"]:
+    r = GGUFReader(hf_hub_download("Qwen/Qwen2.5-0.5B-Instruct-GGUF", arquivo))
+    pesos, bytes_ = Counter(), Counter()
+    for t in r.tensors:
+        pesos[t.tensor_type.name] += int(t.n_elements)
+        bytes_[t.tensor_type.name] += int(t.n_bytes)
+    total = sum(pesos.values())
+    print(f"\n{arquivo}  ->  média de {sum(bytes_.values()) * 8 / total:.2f} bits por peso")
+    for tipo, n in pesos.most_common():
+        if n / total >= 0.01:
+            print(f"  {tipo:<7} {n / total:4.0%} dos pesos  {bytes_[tipo] / 1e6:5.0f} MB")
+
+# Por que não há Q2_K nem Q4_K quase nenhum? Os K-quants usam super-blocos de 256 pesos por linha.
+t = next(t for t in r.tensors if t.name == "blk.0.attn_q.weight")
+print(f"\nblk.0.attn_q.weight: linhas de {t.shape[0]} pesos -> {t.shape[0]} / 256 = {t.shape[0] / 256}")</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o4"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o4">qwen2.5-0.5b-instruct-q8_0.gguf  ->  média de 8.50 bits por peso
+  Q8_0    100% dos pesos    669 MB
+
+qwen2.5-0.5b-instruct-q4_k_m.gguf  ->  média de 6.16 bits por peso
+  Q5_0     62% dos pesos    267 MB
+  Q8_0     22% dos pesos    146 MB
+  Q6_K      8% dos pesos     43 MB
+  Q4_K      8% dos pesos     29 MB
+
+qwen2.5-0.5b-instruct-q2_k.gguf  ->  média de 5.20 bits por peso
+  IQ4_NL   61% dos pesos    217 MB
+  Q8_0     22% dos pesos    145 MB
+  Q3_K     17% dos pesos     45 MB
+
+blk.0.attn_q.weight: linhas de 896 pesos -> 896 / 256 = 3.5</script>
+<p><b>O que observar:</b> o arquivo chamado "q2_k" <b>não tem nenhum tensor em Q2_K</b>. Ele tem 61% em IQ4_NL (4,5 bits), 22% em Q8_0 e 17% em Q3_K, o que dá uma média de 5,2 bits por peso. O "q4_k_m" é quase todo Q5_0 e Q8_0 (6,2 bits por peso). O motivo está na última linha: as linhas da maioria dos tensores têm 896 pesos, que não é múltiplo de 256 (o tamanho do super-bloco dos K-quants). Então o llama.cpp usou o tipo reserva para esses tensores. Só o <code>ffn_down</code>, com linhas de 4.864 pesos (19 × 256), recebeu K-quant de verdade. Os 22% em Q8_0 são a camada de saída (<code>output.weight</code>: 151.936 tokens × 896), que costuma ficar com mais bits porque é sensível.</p>
+
+<h3>Se der erro</h3>
+<table class="stack">
+<thead><tr><th>Mensagem</th><th>Causa provável</th><th>Solução</th></tr></thead>
+<tbody>
+<tr><td><code>ImportError</code> pedindo <code>gguf</code>, ou <code>ValueError: accelerate is required</code></td><td>Faltam os pacotes que a transformers usa para ler GGUF</td><td><code>pip install gguf accelerate</code></td></tr>
+<tr><td><code>MemoryError</code> ou PC travando</td><td>Cada versão vira float32 (~2 GB) ao carregar</td><td>Feche programas; o script carrega um modelo por vez e libera antes do próximo</td></tr>
+<tr><td><code>pip install llama-cpp-python</code> falha no Windows</td><td>Ele compila C++ e precisa do Visual Studio Build Tools e do CMake</td><td>Use o Ollama, o LM Studio ou os executáveis prontos do llama.cpp (variação abaixo)</td></tr>
+<tr><td>Aviso sobre symlinks no Windows</td><td>O cache do Hugging Face prefere links simbólicos</td><td>Pode ignorar</td></tr>
+</tbody></table>
+
+<h3>Variação: medir a velocidade com o llama.cpp</h3>
+<p>A transformers desquantiza tudo, então não mostra o ganho de velocidade. Para isso, baixe o zip para CPU Windows (<code>...-bin-win-cpu-x64.zip</code>) nas <a href="https://github.com/ggml-org/llama.cpp/releases">releases oficiais do llama.cpp</a>, extraia numa pasta e rode o <code>llama-bench</code> com cada GGUF (eles estão no cache do Hugging Face, em <code>%USERPROFILE%\.cache\huggingface\hub</code>):</p>
+<div class="code"><pre><code data-src="p3"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p3">.\llama-bench.exe -m caminho\qwen2.5-0.5b-instruct-q8_0.gguf -m caminho\qwen2.5-0.5b-instruct-q4_k_m.gguf -m caminho\qwen2.5-0.5b-instruct-q2_k.gguf -t 12</script>
+<p>Compare a coluna <code>tg128</code> (tokens por segundo gerando). <span class="small" style="color:inherit">Esta variação não foi executada por nós.</span></p>
+</div></section>
+
+<!-- ===================== RESUMO ===================== -->
+<section class="band end" id="resumo"><div class="wrap">
+<h2>Resumo em 5 linhas</h2>
+<ol class="txt">
+<li>Quantizar é guardar cada peso com menos bits (32 → 16 → 8 → 4 → 2): o arquivo encolhe e a geração na CPU acelera.</li>
+<li>O truque é a escala: cada bloco de pesos vira inteiros pequenos + um número que devolve o tamanho real; blocos limitam o estrago dos outliers.</li>
+<li>No GGUF, <code>Q4_K_M</code> = 4 bits, K-quant, mistura média; é o ponto doce. Q8_0 é quase sem perda; Q2_K só em último caso. E confira os tensores: o nome do arquivo nem sempre é o que tem dentro.</li>
+<li>Modelos pequenos sofrem muito mais com poucos bits do que os grandes.</li>
+<li>Perplexidade (menor = melhor) mede o estrago; GPTQ/AWQ são para GPU; bitsandbytes 4 bits é a base do QLoRA.</li>
+</ol>
+<p><b>Próximo assunto sugerido:</b> página 4, <b>Adaptar modelos</b> (prompt, RAG, LoRA e QLoRA). A quantização em 4 bits é o que torna o QLoRA possível no Colab.</p>
+</div></section>
+
+<!-- ===================== FONTES ===================== -->
+<section class="band" id="fontes"><div class="wrap">
+<h2>Fontes</h2>
+<p class="small">Consultadas em dezembro de 2026. Versões de bibliotecas mudam rápido: se um comando falhar, confira a documentação oficial.</p>
+<ul class="src">
+<li><a href="https://huggingface.co/docs/transformers/main/quantization/overview">Hugging Face: Quantization overview</a> (bitsandbytes, GPTQ, AWQ e outros)</li>
+<li><a href="https://huggingface.co/docs/transformers/gguf">Hugging Face: GGUF and interaction with Transformers</a> (carregar GGUF com <code>gguf_file</code>)</li>
+<li><a href="https://huggingface.co/docs/hub/en/gguf">Hugging Face Hub: GGUF</a> (tabela dos tipos de quantização)</li>
+<li><a href="https://github.com/ggml-org/llama.cpp/pull/1684">llama.cpp PR #1684: k-quants</a> (como os K-quants funcionam)</li>
+<li><a href="https://github.com/ggml-org/llama.cpp/blob/master/tools/quantize/README.md">llama.cpp: quantize</a></li>
+<li><a href="https://arxiv.org/abs/2210.17323">Frantar et al. (2022): GPTQ</a> · <a href="https://arxiv.org/abs/2306.00978">Lin et al. (2023): AWQ</a> · <a href="https://arxiv.org/abs/2305.14314">Dettmers et al. (2023): QLoRA / NF4</a></li>
+<li><a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF">Qwen/Qwen2.5-0.5B-Instruct-GGUF</a></li>
+<li><a href="https://docs.pytorch.org/docs/stable/tensor_attributes.html">PyTorch: tipos float32, float16 e bfloat16</a></li>
+</ul>
+</div></section>
+
+<script>
+{
+  for (const c of document.querySelectorAll('code[data-src]')) {
+    const s = document.getElementById(c.dataset.src);
+    if (s) c.textContent = s.textContent.replace(/^\n/, '');
+  }
+  for (const b of document.querySelectorAll('.code button')) {
+    b.addEventListener('click', async () => {
+      const t = b.parentElement.querySelector('code').textContent;
+      try { await navigator.clipboard.writeText(t); b.textContent = 'Copiado'; }
+      catch (e) { b.textContent = 'Selecione e copie'; }
+      setTimeout(() => { b.textContent = 'Copiar'; }, 1800);
+    });
+  }
+}
+</script>
+</body>
+</html>

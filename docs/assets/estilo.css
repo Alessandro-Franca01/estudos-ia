@@ -76,7 +76,11 @@ details>div{background:var(--soft);border-radius:8px;padding:10px 14px}
 .proj .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:14px 0}
 .proj .meta div{background:var(--bg);color:var(--ink);border-radius:8px;padding:10px 12px;border:2px solid var(--pkInk)}
 .proj .meta b{display:block;font-size:13px;color:var(--mut)}
-.proj code{background:rgba(255,255,255,.55);color:inherit}
+.proj code{background:light-dark(rgba(255,255,255,.55),rgba(0,0,0,.35));color:inherit}
+/* contraste: código dentro do bloco escuro, e código/legenda sobre fundo verde */
+.code pre code{background:none;padding:0;color:inherit}
+.hero code,.end code{background:rgba(0,0,0,.18);color:inherit}
+.box.e small{color:inherit;opacity:.9}
 .proj ol>li{margin:10px 0}
 .end{background:var(--em);color:var(--emInk)}
 .end ol li{margin:6px 0}

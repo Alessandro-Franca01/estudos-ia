@@ -9,10 +9,23 @@
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../assets/estilo.css?v=20261217">
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<style>
+/* navegação desta página (fica aqui para não mexer no estilo.css) */
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+html{scroll-padding-top:0}                        /* quem compensa a barra agora é o scroll-margin abaixo */
+@media(min-width:900px){section[id]{scroll-margin-top:72px}}  /* altura da barra de seções fixa */
+#topo:focus{outline:none}
+.path .stage b a{color:var(--ink);text-decoration-thickness:2px}
+.path .stage b a:hover{color:var(--em)}
+.ir-topo{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:6;min-height:44px;padding:8px 16px;border-radius:22px;border:2px solid var(--bg);background:var(--ink);color:var(--bg);font:600 15px "Schibsted Grotesk",system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.ir-topo[hidden]{display:none}
+.ir-topo:hover{background:var(--em);color:var(--emInk)}
+.ir-topo:focus-visible{outline:3px solid var(--em);outline-offset:3px;box-shadow:0 0 0 8px var(--bg)}
+</style>
 </head>
 <body>
 
-<header class="band hero">
+<header class="band hero" id="topo" tabindex="-1">
 <div class="wrap grid">
   <div>
     <span class="tag">Trilha de estudos · Página 4 de 10</span>
@@ -21,14 +34,14 @@
     <p class="small" style="color:inherit;opacity:.85">Tempo de leitura: uns 35 minutos. Projeto prático: uns 15 minutos na CPU do seu Windows, sem download novo.</p>
   </div>
   <div class="path" aria-label="Resultados do projeto prático com o Qwen2.5 0.5B">
-    <div class="stage"><b>1. Prompt</b>
+    <div class="stage"><b><a href="#prompt">1. Prompt</a></b>
       <div class="box p">Só a instrução<small>JSON certo em 0 de 12 frases</small></div>
       <div class="box">+ 3 exemplos<small>11 de 12, mas o prompt vai de 61 para 251 tokens</small></div>
     </div>
-    <div class="stage"><b>2. RAG</b>
+    <div class="stage"><b><a href="#rag">2. RAG</a></b>
       <div class="box">Busca o trecho do regulamento<small>3 de 4 respostas certas (sem RAG: 0 de 4)</small></div>
     </div>
-    <div class="stage"><b>3. LoRA</b>
+    <div class="stage"><b><a href="#lora">3. LoRA</a></b>
       <div class="box e">Adaptador de 17,6 MB<small>11 de 12 sem exemplo nenhum no prompt · 3 min de treino</small></div>
       <div class="arrow">comece pelo mais barato; suba só se precisar</div>
     </div>
@@ -51,9 +64,9 @@
 <table class="stack">
 <thead><tr><th>Caminho</th><th>O que muda</th><th>Custo</th><th>Bom para</th></tr></thead>
 <tbody>
-<tr><td><b>Prompt</b></td><td>Só o texto de entrada. Pesos intactos</td><td>Zero para criar; tokens a mais em toda chamada</td><td>Quase tudo. Sempre o primeiro passo</td></tr>
-<tr><td><b>RAG</b> (geração aumentada por busca)</td><td>Antes de perguntar, busca trechos relevantes nos seus documentos e cola no prompt</td><td>Montar a busca; o prompt cresce</td><td><b>Conhecimento</b>: dados seus, recentes ou que mudam</td></tr>
-<tr><td><b>LoRA / QLoRA</b> (ajuste fino leve)</td><td>Treina matrizes pequenas ao lado dos pesos, ~1% do total</td><td>Minutos a horas; CPU para modelos pequenos, Colab para os médios</td><td><b>Comportamento</b>: formato, estilo, tarefa repetitiva</td></tr>
+<tr><td><b><a href="#prompt">Prompt</a></b></td><td>Só o texto de entrada. Pesos intactos</td><td>Zero para criar; tokens a mais em toda chamada</td><td>Quase tudo. Sempre o primeiro passo</td></tr>
+<tr><td><b><a href="#rag">RAG</a></b> (geração aumentada por busca)</td><td>Antes de perguntar, busca trechos relevantes nos seus documentos e cola no prompt</td><td>Montar a busca; o prompt cresce</td><td><b>Conhecimento</b>: dados seus, recentes ou que mudam</td></tr>
+<tr><td><b><a href="#lora">LoRA / QLoRA</a></b> (ajuste fino leve)</td><td>Treina matrizes pequenas ao lado dos pesos, ~1% do total</td><td>Minutos a horas; CPU para modelos pequenos, Colab para os médios</td><td><b>Comportamento</b>: formato, estilo, tarefa repetitiva</td></tr>
 <tr><td><b>Treino completo</b></td><td>Todos os pesos</td><td>~16 bytes de memória por parâmetro; 7B ≈ 112 GB</td><td>Laboratórios e empresas. Raro para nós</td></tr>
 </tbody></table>
 
@@ -647,6 +660,20 @@ modelo.print_trainable_parameters()</script>
       setTimeout(() => { b.textContent = 'Copiar'; }, 1800);
     });
   }
+}
+</script>
+<button type="button" class="ir-topo" hidden aria-label="Voltar ao topo da página">↑ Topo</button>
+<script>
+{
+  const b = document.querySelector('.ir-topo');
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)');
+  const ver = () => { b.hidden = scrollY < 600; };
+  addEventListener('scroll', ver, { passive: true });
+  ver();
+  b.addEventListener('click', () => {
+    scrollTo({ top: 0, behavior: calmo.matches ? 'auto' : 'smooth' });
+    document.getElementById('topo').focus({ preventScroll: true });   // teclado volta para o começo
+  });
 }
 </script>
 </body>

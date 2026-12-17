@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ecossistema de IA: Hugging Face, Ollama, LM Studio, llama.cpp, vLLM e APIs</title>
+<meta name="claude:search" content="Página de estudo em português sobre o ecossistema de LLMs: Hugging Face Hub (model cards, licenças, modelos gated, GGUF da comunidade), ferramentas para rodar localmente (transformers, llama.cpp, Ollama, LM Studio, vLLM), APIs na nuvem, API compatível com OpenAI e pesos abertos versus código aberto. Tem testes de fixação com respostas escondidas e um projeto prático em Python que consulta o Hub e calcula qual GGUF cabe na RAM do seu PC.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/estilo.css?v=20261217">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<style>
+/* navegação desta página (fica aqui para não mexer no estilo.css) */
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+html{scroll-padding-top:0}                        /* quem compensa a barra agora é o scroll-margin abaixo */
+@media(min-width:900px){section[id]{scroll-margin-top:72px}}  /* altura da barra de seções fixa */
+#topo:focus{outline:none}
+.path .stage b a{color:var(--ink);text-decoration-thickness:2px}
+.path .stage b a:hover{color:var(--em)}
+.ir-topo{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:6;min-height:44px;padding:8px 16px;border-radius:22px;border:2px solid var(--bg);background:var(--ink);color:var(--bg);font:600 15px "Schibsted Grotesk",system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.ir-topo[hidden]{display:none}
+.ir-topo:hover{background:var(--em);color:var(--emInk)}
+.ir-topo:focus-visible{outline:3px solid var(--em);outline-offset:3px;box-shadow:0 0 0 8px var(--bg)}
+</style>
+</head>
+<body>
+
+<header class="band hero" id="topo" tabindex="-1">
+<div class="wrap grid">
+  <div>
+    <span class="tag">Trilha de estudos · Página 7 de 10</span>
+    <h1>Ecossistema: onde achar, como rodar, quanto custa</h1>
+    <p>Milhares de modelos, dezenas de ferramentas e um monte de siglas. Esta página é o mapa: o <b>Hugging Face</b> para achar e avaliar modelos, <b>Ollama</b>, <b>LM Studio</b> e <b>llama.cpp</b> para rodar no seu PC, <b>vLLM</b> para servidor com GPU, e as <b>APIs</b> na nuvem.</p>
+    <p class="small" style="color:inherit;opacity:.85">Tempo de leitura: uns 25 minutos. Projeto prático: uns 10 minutos, sem baixar modelo.</p>
+  </div>
+  <div class="path" aria-label="Do Hub até a conversa">
+    <div class="stage"><b><a href="#hub">1. Achar</a></b>
+      <div class="box">Hugging Face Hub<small>model card, licença, arquivos e tamanhos</small></div>
+    </div>
+    <div class="stage"><b><a href="#rodar">2. Rodar</a></b>
+      <div class="box p">No seu PC<small>Ollama, LM Studio, llama.cpp: GGUF na CPU</small></div>
+      <div class="box">Servidor com GPU<small>vLLM, para muitos usuários</small></div>
+    </div>
+    <div class="stage"><b><a href="#apis">3. Ou alugar</a></b>
+      <div class="box e">API na nuvem<small>paga por milhão de tokens; seus dados saem do PC</small></div>
+      <div class="arrow">quase todos falam a mesma "língua" de API</div>
+    </div>
+  </div>
+</div>
+</header>
+
+<nav aria-label="Seções"><div class="scroll">
+<a href="#hub">1. Hugging Face</a><a href="#licencas">2. Licenças</a><a href="#rodar">3. Rodar local</a><a href="#apis">4. APIs</a><a href="#projeto">Projeto prático</a><a href="#resumo">Resumo</a><a href="#fontes">Fontes</a><a href="../index.html">← Trilha</a>
+</div></nav>
+
+<!-- ===================== 1 ===================== -->
+<section class="band" id="hub"><div class="wrap">
+<h2>1. Hugging Face Hub: o "GitHub dos modelos"</h2>
+<div class="txt">
+<p>Você já usou o Hub em todas as páginas: <code>from_pretrained("Qwen/...")</code> baixa de lá. Cada repositório tem o formato <code>dono/nome</code> e guarda pesos, configuração, tokenizador e o <b>model card</b> (o README do modelo).</p>
+<ul>
+<li><b>Model card:</b> para que serve, como foi treinado, limitações, licença e exemplo de uso. Leia antes de baixar.</li>
+<li><b>Arquivos e versões:</b> a aba "Files" mostra tamanhos e formatos (página 2). Prefira <code>.safetensors</code> e <code>.gguf</code> a <code>.bin</code>/<code>.pt</code> (pickle).</li>
+<li><b>Gated:</b> alguns modelos (Llama, Gemma) pedem login e aceite da licença antes de liberar o download.</li>
+<li><b>Datasets e Spaces:</b> o Hub também guarda bases de dados e demonstrações online (Spaces) para testar um modelo sem instalar nada.</li>
+<li><b>Variantes da comunidade:</b> para um modelo oficial surgem dezenas de derivados: GGUF (bartowski, unsloth, mradermacher), ajustes finos, versões "abliterated" (com as recusas de segurança removidas). Confira quem publicou e o que mudou.</li>
+</ul>
+</div>
+
+<div class="code"><div class="lbl">O Hub também é uma API: dá para pesquisar pelo Python</div><pre><code data-src="s1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s1">from huggingface_hub import HfApi
+for m in HfApi().list_models(search="whisper", pipeline_tag="automatic-speech-recognition",
+                             sort="downloads", limit=5):
+    print(m.id, m.downloads)</script>
+
+<div class="quiz">
+<h3>Teste de fixação 1</h3>
+<ol>
+<li>Você achou <code>fulano/Qwen2.5-7B-Instruct-abliterated-GGUF</code>. O que significa e qual o cuidado?
+<details><summary>Ver resposta</summary><div>É um derivado não oficial, feito por outra pessoa, em formato GGUF, com as recusas de segurança removidas ("abliterated"). Pode responder coisas que o original recusaria. Prefira o repositório oficial ou de quantizadores conhecidos, e leia o card.</div></details></li>
+<li>O que quer dizer um modelo "gated"?
+<details><summary>Ver resposta</summary><div>Que o download exige login no Hugging Face e o aceite dos termos da licença (às vezes com aprovação manual). Para baixar pelo Python, é preciso um token da sua conta, que nunca deve ir para o código nem para o Git.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 2 ===================== -->
+<section class="band alt" id="licencas"><div class="wrap">
+<h2>2. Licenças: "aberto" nem sempre é livre</h2>
+<table class="stack">
+<thead><tr><th>Licença</th><th>Exemplos</th><th>Pode usar comercialmente?</th></tr></thead>
+<tbody>
+<tr><td><b>Apache 2.0 / MIT</b></td><td>Qwen2.5 7B, Whisper, Mistral 7B, Kokoro</td><td>Sim, mantendo o aviso de licença</td></tr>
+<tr><td><b>Licenças próprias</b> (Llama, Gemma, Qwen de alguns tamanhos)</td><td>Llama 3.1, Gemma 3</td><td>Em geral sim, com condições: limite de usuários, usos proibidos, exigência de citar o nome</td></tr>
+<tr><td><b>Não comercial</b> (CC-BY-NC, "research only")</td><td>MMS-TTS (página 6), XTTS-v2</td><td>Não</td></tr>
+<tr><td><b>Fechados</b> (só por API)</td><td>GPT, Claude, Gemini</td><td>Sim, pelos termos de uso da API; os pesos você nunca recebe</td></tr>
+</tbody></table>
+<div class="note"><b>Pesos abertos ≠ código aberto.</b> A maioria dos modelos "open" publica só os pesos: os dados e o código de treino ficam fechados. A definição de IA de código aberto da OSI pede bem mais (informação sobre os dados, código e pesos). E a licença pode variar <b>dentro da mesma família</b>: confira no card do tamanho exato que você vai usar.</div>
+
+<div class="quiz">
+<h3>Teste de fixação 2</h3>
+<ol>
+<li>Por que é preciso conferir a licença de cada tamanho, e não da família?
+<details><summary>Ver resposta</summary><div>Porque a mesma família pode ter licenças diferentes por tamanho: no Qwen2.5, por exemplo, o 7B é Apache 2.0, mas o 3B e o 72B usam licenças próprias da Qwen.</div></details></li>
+<li>"Pesos abertos" e "código aberto" são a mesma coisa?
+<details><summary>Ver resposta</summary><div>Não. Pesos abertos = você pode baixar e rodar o modelo. Código aberto, no sentido da OSI, inclui também liberdade de uso e informação suficiente sobre dados e código de treino para reproduzir e modificar.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 3 ===================== -->
+<section class="band" id="rodar"><div class="wrap">
+<h2>3. Rodar no seu computador (ou servidor)</h2>
+<table class="stack">
+<thead><tr><th>Ferramenta</th><th>O que é</th><th>Formato</th><th>Melhor para</th></tr></thead>
+<tbody>
+<tr><td><b>transformers</b> (Python)</td><td>A biblioteca que usamos nas páginas 1 a 6</td><td>safetensors</td><td>Estudar, treinar, mexer por dentro. Na CPU é lenta para modelos grandes</td></tr>
+<tr><td><a href="https://github.com/ggml-org/llama.cpp"><b>llama.cpp</b></a></td><td>Motor em C/C++ otimizado para CPU (e GPU)</td><td>GGUF</td><td>Máximo desempenho na CPU; base de quase tudo abaixo</td></tr>
+<tr><td><a href="https://ollama.com"><b>Ollama</b></a></td><td>Instalador + linha de comando em cima do llama.cpp</td><td>GGUF (catálogo próprio)</td><td><code>ollama run qwen2.5:7b</code> e pronto; servidor local na porta 11434</td></tr>
+<tr><td><a href="https://lmstudio.ai"><b>LM Studio</b></a></td><td>Programa com interface gráfica</td><td>GGUF do Hugging Face</td><td>Quem prefere clicar; mostra o que cabe na sua máquina; servidor local na porta 1234</td></tr>
+<tr><td><a href="https://docs.vllm.ai"><b>vLLM</b></a></td><td>Servidor de alto desempenho (PagedAttention para o KV cache)</td><td>safetensors, AWQ, GPTQ</td><td>Muitos usuários ao mesmo tempo, com GPU (Linux)</td></tr>
+</tbody></table>
+
+<p class="txt"><b>A "língua" comum:</b> Ollama, LM Studio, llama.cpp (<code>llama-server</code>) e vLLM oferecem uma API <b>compatível com a da OpenAI</b>. O mesmo código Python conversa com um modelo local ou na nuvem; só muda o endereço (<code>base_url</code>). Assim você testa de graça no PC e troca depois, se precisar.</p>
+
+<div class="code"><div class="lbl">Mesmo código, modelo local (Ollama) ou na nuvem</div><pre><code data-src="s2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s2"># pip install openai     (a biblioteca cliente; não precisa de conta para falar com o Ollama)
+from openai import OpenAI
+cliente = OpenAI(base_url="http://localhost:11434/v1", api_key="ollama")   # Ollama no seu PC
+r = cliente.chat.completions.create(model="qwen2.5:7b",
+                                    messages=[{"role": "user", "content": "Diga oi em uma frase."}])
+print(r.choices[0].message.content)</script>
+
+<div class="quiz">
+<h3>Teste de fixação 3</h3>
+<ol>
+<li>Você quer o jeito mais simples de conversar com um modelo de 7B na CPU do seu Windows. Qual ferramenta?
+<details><summary>Ver resposta</summary><div>Ollama (linha de comando) ou LM Studio (interface gráfica). Os dois usam GGUF e o llama.cpp por baixo, e já trazem o servidor local.</div></details></li>
+<li>Por que o vLLM não é a escolha para o seu PC sem GPU NVIDIA?
+<details><summary>Ver resposta</summary><div>Ele foi feito para servir muitas requisições ao mesmo tempo em GPU. Na CPU, o llama.cpp (e o que roda em cima dele) é muito mais eficiente.</div></details></li>
+<li>O que significa "API compatível com OpenAI"?
+<details><summary>Ver resposta</summary><div>Que o servidor aceita as mesmas requisições (mesmos campos e formato) da API da OpenAI. Assim, o mesmo cliente funciona trocando só o endereço e o nome do modelo.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 4 ===================== -->
+<section class="band alt" id="apis"><div class="wrap">
+<h2>4. APIs na nuvem: alugar em vez de rodar</h2>
+<div class="txt">
+<p>Empresas como OpenAI (GPT), Anthropic (Claude) e Google (Gemini) não publicam os pesos dos modelos maiores; você usa pela internet e paga por <b>milhão de tokens</b>, com preços diferentes para a entrada (o seu prompt) e a saída (a resposta, geralmente mais cara). Há também serviços que hospedam modelos de pesos abertos (OpenRouter, Groq, Together e o próprio Hugging Face).</p>
+</div>
+<table class="stack">
+<thead><tr><th></th><th>Local (seu PC)</th><th>API na nuvem</th></tr></thead>
+<tbody>
+<tr><td><b>Custo</b></td><td>Zero por uso; você paga a máquina e a energia</td><td>Por token; cresce com o uso. Alguns têm cota grátis</td></tr>
+<tr><td><b>Qualidade</b></td><td>Limitada pela sua RAM (no seu PC, até ~14B em 4 bits)</td><td>Os maiores modelos do mundo</td></tr>
+<tr><td><b>Privacidade</b></td><td>Os dados não saem do PC</td><td>Os dados vão para a empresa; leia a política de uso e retenção</td></tr>
+<tr><td><b>Funciona offline</b></td><td>Sim</td><td>Não</td></tr>
+</tbody></table>
+<div class="note"><b>Regra desta trilha:</b> priorize o que roda de graça (CPU local ou Colab) e só use API paga sabendo o custo antes. Para controlar, defina um limite de gasto no painel do provedor. Guarde a chave da API em variável de ambiente ou num <code>.env</code> fora do Git, nunca no código.</div>
+
+<div class="quiz">
+<h3>Teste de fixação 4</h3>
+<ol>
+<li>Um cliente exige que os contratos dele não saiam da empresa. Local ou API?
+<details><summary>Ver resposta</summary><div>Local (ou um servidor próprio da empresa). Com API, o texto é enviado para outra empresa, mesmo que ela prometa não usar para treino.</div></details></li>
+<li>Por que a saída costuma custar mais caro que a entrada nas APIs?
+<details><summary>Ver resposta</summary><div>A entrada é processada de uma vez, em paralelo. A saída é gerada token a token (página 1), e cada token exige uma passada pelo modelo, o que ocupa a GPU por mais tempo.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== PROJETO ===================== -->
+<section class="band proj" id="projeto"><div class="wrap">
+<h2>Projeto prático: escolher um modelo pelo Python</h2>
+<p class="txt"><b>Objetivo:</b> (1) usar a API do Hugging Face para achar modelos e ler a "bula" deles (licença, gated, tamanho); (2) calcular qual GGUF do Qwen2.5 7B cabe na RAM do seu PC, somando o KV cache da página 5.</p>
+<div class="meta">
+<div><b>Tempo</b>uns 10 minutos</div>
+<div><b>Onde roda</b>seu PC Windows, só CPU</div>
+<div><b>Custo</b>grátis, sem conta</div>
+<div><b>Downloads</b>nenhum modelo; só um <code>config.json</code> de ~1 KB</div>
+<div><b>RAM</b>~100 MB</div>
+</div>
+
+<h3>Pré-requisitos e instalação</h3>
+<div class="code"><pre><code data-src="p0"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p0">python -m venv .venv
+.venv\Scripts\activate
+pip install huggingface_hub</script>
+
+<h3>Passo 1: <code>explorar_hub.py</code></h3>
+<div class="code"><div class="lbl">explorar_hub.py</div><pre><code data-src="p1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p1"># explorar_hub.py — Passo 1: procurar modelos no Hugging Face Hub pelo Python (sem baixar pesos)
+# Só consultas à API pública. Não precisa de conta nem de token.
+from huggingface_hub import HfApi
+
+api = HfApi()
+
+# 1) Os modelos de geração de texto mais baixados no último mês
+print("Mais baixados (text-generation):")
+for m in api.list_models(pipeline_tag="text-generation", sort="downloads", limit=8):
+    print(f"  {m.id:<45} {m.downloads:>12,} downloads".replace(",", "."))
+
+# 2) Repositórios GGUF (para llama.cpp, Ollama, LM Studio) do Qwen2.5 de 7B
+print("\nGGUF do Qwen2.5 7B Instruct, mais baixados:")
+for m in api.list_models(search="Qwen2.5-7B-Instruct", filter="gguf", sort="downloads", limit=5):
+    print(f"  {m.id:<50} {m.downloads:>10,}".replace(",", "."))
+
+# 3) A "bula" de um modelo: licença, tarefa, se exige aceite (gated) e os arquivos
+for repo in ["Qwen/Qwen2.5-7B-Instruct", "meta-llama/Llama-3.1-8B-Instruct", "google/gemma-3-4b-it"]:
+    info = api.model_info(repo, files_metadata=True)
+    dados = info.card_data or {}
+    pesos = [s for s in info.siblings if s.rfilename.endswith((".safetensors", ".bin", ".gguf"))]
+    total = sum(s.size or 0 for s in pesos) / 1e9
+    print(f"\n{repo}")
+    print(f"  licença: {dados.get('license')} | tarefa: {info.pipeline_tag} | gated (pede aceite): {info.gated}")
+    print(f"  {len(pesos)} arquivos de pesos, {total:.1f} GB | formatos: "
+          f"{sorted({s.rfilename.rsplit('.', 1)[1] for s in pesos})}")</script>
+<div class="code"><div class="lbl">Saída do nosso teste (17/12/2026; os números mudam todo dia)</div><pre><code data-src="o1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o1">Mais baixados (text-generation):
+  openai-community/gpt2                           30.450.749 downloads
+  Qwen/Qwen3-4B-Instruct-2507                     16.670.150 downloads
+  deepseek-ai/DeepSeek-V3.2                       14.638.568 downloads
+  Qwen/Qwen3-14B                                  12.311.630 downloads
+  Qwen/Qwen3-0.6B                                 11.611.075 downloads
+  facebook/opt-125m                                5.467.151 downloads
+  openai/gpt-oss-20b                               5.438.568 downloads
+  Qwen/Qwen3-8B                                    5.394.838 downloads
+
+GGUF do Qwen2.5 7B Instruct, mais baixados:
+  Qwen/Qwen2.5-Coder-7B-Instruct-GGUF                   554.257
+  Qwen/Qwen2.5-7B-Instruct-GGUF                         424.347
+  bartowski/Qwen2.5-7B-Instruct-GGUF                    345.998
+  mradermacher/Qwen2.5-7B-Instruct-abliterated-i1-GGUF    254.836
+  unsloth/Qwen2.5-VL-7B-Instruct-GGUF                   253.174
+
+Qwen/Qwen2.5-7B-Instruct
+  licença: apache-2.0 | tarefa: text-generation | gated (pede aceite): False
+  4 arquivos de pesos, 15.2 GB | formatos: ['safetensors']
+
+meta-llama/Llama-3.1-8B-Instruct
+  licença: llama3.1 | tarefa: text-generation | gated (pede aceite): manual
+  4 arquivos de pesos, 16.1 GB | formatos: ['safetensors']
+
+google/gemma-3-4b-it
+  licença: gemma | tarefa: image-text-to-text | gated (pede aceite): manual
+  2 arquivos de pesos, 8.6 GB | formatos: ['safetensors']</script>
+<p><b>O que observar:</b> o modelo de geração de texto mais baixado ainda é o <b>GPT-2</b>, de 2019: muito usado em testes automáticos e aulas, não porque seja bom. A busca "Qwen2.5-7B-Instruct" trouxe também o Coder e o VL (visão), e uma versão "abliterated": <b>a busca acha pedaços do nome</b>, então confira o repositório exato. Na bula, o Qwen 7B é Apache 2.0 e livre, enquanto o Llama e o Gemma têm licença própria e são <b>gated</b> com aprovação manual. A API mostra os metadados mesmo sem login; o download dos pesos é que exige o aceite. O Gemma 3 4B aparece como <code>image-text-to-text</code>: ele também entende imagens.</p>
+
+<h3>Passo 2: <code>cabe_na_ram.py</code></h3>
+<div class="code"><div class="lbl">cabe_na_ram.py</div><pre><code data-src="p2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p2"># cabe_na_ram.py — Passo 2: qual GGUF de um modelo cabe no meu PC?
+# Lê os tamanhos pela API e baixa só o config.json (~1 KB) para calcular o KV cache (página 5).
+import ctypes, json
+from huggingface_hub import HfApi, hf_hub_download
+
+REPO_GGUF = "bartowski/Qwen2.5-7B-Instruct-GGUF"
+REPO_ORIGINAL = "Qwen/Qwen2.5-7B-Instruct"
+CONTEXTO = 8192          # tokens de conversa que você quer usar
+FOLGA_GB = 4             # Windows, navegador e o próprio programa
+
+
+class Memoria(ctypes.Structure):          # GlobalMemoryStatusEx: RAM total e livre no Windows
+    _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                ("total", ctypes.c_ulonglong), ("livre", ctypes.c_ulonglong)] + \
+               [(f"x{i}", ctypes.c_ulonglong) for i in range(5)]
+
+
+m = Memoria(dwLength=ctypes.sizeof(Memoria))
+ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+ram_total, ram_livre = m.total / 1e9, m.livre / 1e9
+print(f"Seu PC: {ram_total:.1f} GB de RAM, {ram_livre:.1f} GB livres agora")
+
+c = json.load(open(hf_hub_download(REPO_ORIGINAL, "config.json")))
+d = c["hidden_size"] // c["num_attention_heads"]
+kv_gb = 2 * c["num_hidden_layers"] * c["num_key_value_heads"] * d * 2 * CONTEXTO / 1e9   # K e V em 16 bits
+print(f"KV cache com {CONTEXTO} tokens: {kv_gb:.2f} GB "
+      f"({c['num_hidden_layers']} camadas, {c['num_key_value_heads']} cabeças K/V de {d})")
+
+limite = ram_total - FOLGA_GB
+print(f"\nCabe se arquivo + KV cache <= {limite:.1f} GB (RAM total - {FOLGA_GB} GB de folga)\n")
+info = HfApi().model_info(REPO_GGUF, files_metadata=True)
+arquivos = sorted((s.size / 1e9, s.rfilename) for s in info.siblings if s.rfilename.endswith(".gguf"))
+for gb, nome in arquivos:
+    total = gb + kv_gb
+    marca = ("cabe agora" if total <= ram_livre - 1 else          # 1 GB de margem sobre a RAM livre
+             "cabe se fechar programas" if total <= limite else "NÃO cabe")
+    print(f"  {nome:<45} {gb:5.1f} GB + KV = {total:5.1f} GB  {marca}")</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o2">Seu PC: 16.9 GB de RAM, 6.6 GB livres agora
+KV cache com 8192 tokens: 0.47 GB (28 camadas, 4 cabeças K/V de 128)
+
+Cabe se arquivo + KV cache <= 12.9 GB (RAM total - 4 GB de folga)
+
+  Qwen2.5-7B-Instruct-IQ2_M.gguf                  2.8 GB + KV =   3.3 GB  cabe agora
+  Qwen2.5-7B-Instruct-Q2_K.gguf                   3.0 GB + KV =   3.5 GB  cabe agora
+  Qwen2.5-7B-Instruct-IQ3_XS.gguf                 3.3 GB + KV =   3.8 GB  cabe agora
+  Qwen2.5-7B-Instruct-Q3_K_S.gguf                 3.5 GB + KV =   4.0 GB  cabe agora
+  Qwen2.5-7B-Instruct-Q2_K_L.gguf                 3.5 GB + KV =   4.0 GB  cabe agora
+  Qwen2.5-7B-Instruct-IQ3_M.gguf                  3.6 GB + KV =   4.0 GB  cabe agora
+  Qwen2.5-7B-Instruct-Q3_K_M.gguf                 3.8 GB + KV =   4.3 GB  cabe agora
+  Qwen2.5-7B-Instruct-Q3_K_L.gguf                 4.1 GB + KV =   4.6 GB  cabe agora
+  Qwen2.5-7B-Instruct-IQ4_XS.gguf                 4.2 GB + KV =   4.7 GB  cabe agora
+  Qwen2.5-7B-Instruct-Q4_0_4_4.gguf               4.4 GB + KV =   4.9 GB  cabe agora
+  Qwen2.5-7B-Instruct-Q4_0_4_8.gguf               4.4 GB + KV =   4.9 GB  cabe agora
+  Qwen2.5-7B-Instruct-Q4_0_8_8.gguf               4.4 GB + KV =   4.9 GB  cabe agora
+  Qwen2.5-7B-Instruct-Q4_0.gguf                   4.4 GB + KV =   4.9 GB  cabe agora
+  Qwen2.5-7B-Instruct-Q4_K_S.gguf                 4.5 GB + KV =   4.9 GB  cabe agora
+  Qwen2.5-7B-Instruct-Q3_K_XL.gguf                4.6 GB + KV =   5.0 GB  cabe agora
+  Qwen2.5-7B-Instruct-Q4_K_M.gguf                 4.7 GB + KV =   5.2 GB  cabe agora
+  Qwen2.5-7B-Instruct-Q4_K_L.gguf                 5.1 GB + KV =   5.6 GB  cabe agora
+  Qwen2.5-7B-Instruct-Q5_K_S.gguf                 5.3 GB + KV =   5.8 GB  cabe se fechar programas
+  Qwen2.5-7B-Instruct-Q5_K_M.gguf                 5.4 GB + KV =   5.9 GB  cabe se fechar programas
+  Qwen2.5-7B-Instruct-Q5_K_L.gguf                 5.8 GB + KV =   6.3 GB  cabe se fechar programas
+  Qwen2.5-7B-Instruct-Q6_K.gguf                   6.3 GB + KV =   6.7 GB  cabe se fechar programas
+  Qwen2.5-7B-Instruct-Q6_K_L.gguf                 6.5 GB + KV =   7.0 GB  cabe se fechar programas
+  Qwen2.5-7B-Instruct-Q8_0.gguf                   8.1 GB + KV =   8.6 GB  cabe se fechar programas
+  Qwen2.5-7B-Instruct-f16.gguf                   15.2 GB + KV =  15.7 GB  NÃO cabe</script>
+<p><b>O que observar:</b> o mesmo modelo tem 24 arquivos, de 2,8 GB a 15,2 GB. O "16,9 GB" é o mesmo PC de 15,7 GB visto em GB decimais (10⁹ bytes) em vez de GiB (2³⁰). Com 8.192 tokens de contexto, o KV cache do 7B fica em só 0,47 GB, graças ao GQA (4 cabeças de K/V em vez de 28). No nosso teste havia só 6,6 GB livres (navegador e outros programas abertos): o <code>Q4_K_M</code>, o ponto doce da página 3, cabe agora, e até o <code>Q8_0</code> cabe se fechar programas. Só o f16 não cabe de jeito nenhum. Repare também nos nomes da página 3: <code>IQ2_M</code>, <code>Q4_0_4_4</code> (formato para CPUs ARM) e os <code>_L</code>/<code>_XL</code> do bartowski, que mantêm algumas camadas em 8 bits.</p>
+
+<h3>Se der erro</h3>
+<table class="stack">
+<thead><tr><th>Mensagem</th><th>Causa provável</th><th>Solução</th></tr></thead>
+<tbody>
+<tr><td><code>TypeError: ... unexpected keyword argument</code></td><td>A API do <code>huggingface_hub</code> muda entre versões (ex.: o antigo <code>library=</code> virou <code>filter=</code>)</td><td>Veja a assinatura com <code>help(HfApi.list_models)</code> ou atualize o pacote</td></tr>
+<tr><td><code>GatedRepoError</code> ou 401 ao baixar</td><td>Modelo gated sem login/aceite</td><td>Aceite a licença no site e faça <code>hf auth login</code> (o token fica no seu perfil, fora do projeto)</td></tr>
+<tr><td>Aviso sobre symlinks no Windows</td><td>O cache do Hugging Face prefere links simbólicos</td><td>Pode ignorar</td></tr>
+<tr><td><code>AttributeError: windll</code></td><td>Você está no Linux ou no Mac</td><td>Troque a leitura da RAM por <code>psutil.virtual_memory()</code> (<code>pip install psutil</code>)</td></tr>
+</tbody></table>
+
+<h3>Variação: conversar com o Qwen 7B pelo Ollama</h3>
+<p>Instale o Ollama pelo <a href="https://ollama.com/download">site oficial</a> e rode <code>ollama run qwen2.5:7b</code> (baixa ~4,7 GB, um Q4_K_M). Depois, o código da seção 3 conversa com ele pelo Python.</p>
+<p><span class="small" style="color:inherit">Esta variação não foi executada por nós.</span></p>
+</div></section>
+
+<!-- ===================== RESUMO ===================== -->
+<section class="band end" id="resumo"><div class="wrap">
+<h2>Resumo em 5 linhas</h2>
+<ol class="txt">
+<li>O Hugging Face Hub é onde estão os modelos: leia o model card, a licença e os arquivos antes de baixar.</li>
+<li>Licenças variam até dentro da mesma família; "pesos abertos" não é o mesmo que código aberto.</li>
+<li>No PC: Ollama ou LM Studio (fácil) e llama.cpp (controle total), todos com GGUF; vLLM é para servidor com GPU.</li>
+<li>Quase tudo fala a API compatível com OpenAI: o mesmo código serve para local e nuvem.</li>
+<li>Para escolher: arquivo + KV cache + folga do sistema precisam caber na RAM; APIs dão qualidade máxima, mas custam e levam seus dados.</li>
+</ol>
+<p><b>Próximo assunto sugerido:</b> página 8, <b>Hardware</b>: por que a velocidade de geração depende da memória, CPU × GPU, e quantos tokens por segundo esperar no seu PC.</p>
+</div></section>
+
+<!-- ===================== FONTES ===================== -->
+<section class="band" id="fontes"><div class="wrap">
+<h2>Fontes</h2>
+<p class="small">Consultadas em dezembro de 2026. Ferramentas e preços mudam rápido: confira sempre a documentação oficial.</p>
+<ul class="src">
+<li><a href="https://huggingface.co/docs/hub/index">Hugging Face Hub: documentação</a> · <a href="https://huggingface.co/docs/hub/model-cards">Model cards</a> · <a href="https://huggingface.co/docs/hub/models-gated">Gated models</a></li>
+<li><a href="https://huggingface.co/docs/huggingface_hub/guides/search">huggingface_hub: buscar no Hub pelo Python</a></li>
+<li><a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> · <a href="https://github.com/ollama/ollama/blob/main/docs/openai.md">Ollama: compatibilidade com a API da OpenAI</a> · <a href="https://lmstudio.ai/docs">LM Studio: documentação</a></li>
+<li><a href="https://docs.vllm.ai">vLLM: documentação</a> · <a href="https://arxiv.org/abs/2309.06180">Kwon et al. (2023): PagedAttention</a></li>
+<li><a href="https://opensource.org/ai/open-source-ai-definition">OSI: Open Source AI Definition</a></li>
+<li><a href="https://huggingface.co/Qwen/Qwen2.5-7B-Instruct">Qwen/Qwen2.5-7B-Instruct</a> · <a href="https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF">bartowski/Qwen2.5-7B-Instruct-GGUF</a></li>
+</ul>
+</div></section>
+
+<script>
+{
+  for (const c of document.querySelectorAll('code[data-src]')) {
+    const s = document.getElementById(c.dataset.src);
+    if (s) c.textContent = s.textContent.replace(/^\n/, '');
+  }
+  for (const b of document.querySelectorAll('.code button')) {
+    b.addEventListener('click', async () => {
+      const t = b.parentElement.querySelector('code').textContent;
+      try { await navigator.clipboard.writeText(t); b.textContent = 'Copiado'; }
+      catch (e) { b.textContent = 'Selecione e copie'; }
+      setTimeout(() => { b.textContent = 'Copiar'; }, 1800);
+    });
+  }
+}
+</script>
+<button type="button" class="ir-topo" hidden aria-label="Voltar ao topo da página">↑ Topo</button>
+<script>
+{
+  const b = document.querySelector('.ir-topo');
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)');
+  const ver = () => { b.hidden = scrollY < 600; };
+  addEventListener('scroll', ver, { passive: true });
+  ver();
+  b.addEventListener('click', () => {
+    scrollTo({ top: 0, behavior: calmo.matches ? 'auto' : 'smooth' });
+    document.getElementById('topo').focus({ preventScroll: true });   // teclado volta para o começo
+  });
+}
+</script>
+</body>
+</html>

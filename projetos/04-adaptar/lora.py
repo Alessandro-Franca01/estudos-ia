@@ -1,5 +1,5 @@
 # lora.py — Passo 3: ensinar o formato com LoRA, sem exemplos no prompt
-# Treina só os adaptadores (~1% dos pesos) na CPU. RAM: ~5 GB. Tempo: uns 10 minutos.
+# Treina só os adaptadores (~1% dos pesos) na CPU. RAM: pico de ~7,5 GB. Tempo: uns 4 minutos.
 import os, random, time
 import torch
 from peft import LoraConfig, get_peft_model

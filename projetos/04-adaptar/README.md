@@ -12,4 +12,4 @@ python lora.py     # treina um adaptador LoRA na CPU (~3 min) e testa sem exempl
 
 Usa o Qwen2.5-0.5B-Instruct da página 1 (988 MB, já no cache do Hugging Face). Nenhum download novo.
 `dados_compras.py` gera as frases de treino e de teste (inventadas). O adaptador vai para `saida/` (fora do git).
-RAM: ~3 GB (prompt e RAG) e ~5 GB (LoRA).
+RAM: ~3 GB (prompt e RAG) e pico de ~7,5 GB (LoRA; com pouca RAM, baixe TAM_LOTE para 4).

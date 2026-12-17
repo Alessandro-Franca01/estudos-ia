@@ -231,7 +231,7 @@ modelo.print_trainable_parameters()        # trainable params: 4,399,104 || all 
 <div><b>Onde roda</b>seu PC Windows, só CPU</div>
 <div><b>Custo</b>grátis</div>
 <div><b>Downloads</b>nenhum novo: usa o <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct">Qwen2.5-0.5B-Instruct</a> (988 MB) da página 1</div>
-<div><b>RAM</b>~3 GB (Passos 1 e 2) · <span id="ram-lora">~5 GB</span> (Passo 3)</div>
+<div><b>RAM</b>~3 GB (Passos 1 e 2) · ~7,5 GB de pico (Passo 3, medido)</div>
 </div>
 
 <h3>Pré-requisitos e instalação</h3>
@@ -480,7 +480,7 @@ PERGUNTA: A biblioteca tem estacionamento?
 <p>Mesma tarefa do Passo 1, mas agora o modelo aprende o formato nos pesos (nas matrizes A e B), com as 80 frases de treino. Depois, testamos <b>só com a instrução</b>, sem exemplos no prompt. O laço de treino é o mesmo da página 1: perda → backward → passo.</p>
 <div class="code"><div class="lbl">lora.py</div><pre><code data-src="p4"></code></pre><button type="button">Copiar</button></div>
 <script type="text/plain" id="p4"># lora.py — Passo 3: ensinar o formato com LoRA, sem exemplos no prompt
-# Treina só os adaptadores (~1% dos pesos) na CPU. RAM: ~5 GB. Tempo: uns 10 minutos.
+# Treina só os adaptadores (~1% dos pesos) na CPU. RAM: pico de ~7,5 GB. Tempo: uns 4 minutos.
 import os, random, time
 import torch
 from peft import LoraConfig, get_peft_model

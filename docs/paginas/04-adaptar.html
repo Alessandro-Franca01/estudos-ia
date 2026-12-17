@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adaptar modelos de IA: prompt, RAG, LoRA e QLoRA</title>
+<meta name="claude:search" content="Página de estudo em português sobre como adaptar um LLM sem treinar do zero: engenharia de prompt (zero-shot e few-shot), RAG (busca de trechos e embeddings), fine-tuning com LoRA e QLoRA, quando usar cada um. Tem testes de fixação com respostas escondidas e um projeto prático em Python que compara prompt, RAG e um adaptador LoRA treinado na CPU com o Qwen2.5 0.5B.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/estilo.css?v=20261217">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+<div class="wrap grid">
+  <div>
+    <span class="tag">Trilha de estudos · Página 4 de 10</span>
+    <h1>Adaptar modelos: prompt, RAG e LoRA</h1>
+    <p>Você quase nunca precisa treinar um LLM do zero. Dá para mudar o que ele faz com um prompt melhor, dar a ele documentos que ele não conhece (RAG) ou ensinar um comportamento novo treinando só 1% dos pesos (<code>LoRA</code>). Aqui você vê os três funcionando no mesmo Qwen2.5 0.5B, na CPU.</p>
+    <p class="small" style="color:inherit;opacity:.85">Tempo de leitura: uns 35 minutos. Projeto prático: uns 15 minutos na CPU do seu Windows, sem download novo.</p>
+  </div>
+  <div class="path" aria-label="Resultados do projeto prático com o Qwen2.5 0.5B">
+    <div class="stage"><b>1. Prompt</b>
+      <div class="box p">Só a instrução<small>JSON certo em 0 de 12 frases</small></div>
+      <div class="box">+ 3 exemplos<small>11 de 12, mas o prompt vai de 61 para 251 tokens</small></div>
+    </div>
+    <div class="stage"><b>2. RAG</b>
+      <div class="box">Busca o trecho do regulamento<small>3 de 4 respostas certas (sem RAG: 0 de 4)</small></div>
+    </div>
+    <div class="stage"><b>3. LoRA</b>
+      <div class="box e">Adaptador de 17,6 MB<small>11 de 12 sem exemplo nenhum no prompt · 3 min de treino</small></div>
+      <div class="arrow">comece pelo mais barato; suba só se precisar</div>
+    </div>
+  </div>
+</div>
+</header>
+
+<nav aria-label="Seções"><div class="scroll">
+<a href="#escada">1. Quatro caminhos</a><a href="#prompt">2. Prompt</a><a href="#rag">3. RAG</a><a href="#lora">4. LoRA e QLoRA</a><a href="#projeto">Projeto prático</a><a href="#resumo">Resumo</a><a href="#fontes">Fontes</a><a href="../index.html">← Trilha</a>
+</div></nav>
+
+<!-- ===================== 1 ===================== -->
+<section class="band" id="escada"><div class="wrap">
+<h2>1. Quatro caminhos, do mais barato ao mais caro</h2>
+<div class="txt">
+<p>Na página 1 você viu que um modelo é <b>arquitetura + pesos</b>, e que um modelo "instruct" já passou por pré-treino e ajuste fino. Para fazer ele servir ao <i>seu</i> problema, existem quatro caminhos. Os dois primeiros não mexem em peso nenhum.</p>
+<p>Analogia: um funcionário novo e inteligente. Você pode <b>explicar bem a tarefa</b> (prompt), <b>entregar o manual da empresa</b> para ele consultar (RAG), <b>dar um treinamento rápido</b> (LoRA) ou <b>mandar fazer uma faculdade</b> (treino completo).</p>
+</div>
+
+<table class="stack">
+<thead><tr><th>Caminho</th><th>O que muda</th><th>Custo</th><th>Bom para</th></tr></thead>
+<tbody>
+<tr><td><b>Prompt</b></td><td>Só o texto de entrada. Pesos intactos</td><td>Zero para criar; tokens a mais em toda chamada</td><td>Quase tudo. Sempre o primeiro passo</td></tr>
+<tr><td><b>RAG</b> (geração aumentada por busca)</td><td>Antes de perguntar, busca trechos relevantes nos seus documentos e cola no prompt</td><td>Montar a busca; o prompt cresce</td><td><b>Conhecimento</b>: dados seus, recentes ou que mudam</td></tr>
+<tr><td><b>LoRA / QLoRA</b> (ajuste fino leve)</td><td>Treina matrizes pequenas ao lado dos pesos, ~1% do total</td><td>Minutos a horas; CPU para modelos pequenos, Colab para os médios</td><td><b>Comportamento</b>: formato, estilo, tarefa repetitiva</td></tr>
+<tr><td><b>Treino completo</b></td><td>Todos os pesos</td><td>~16 bytes de memória por parâmetro; 7B ≈ 112 GB</td><td>Laboratórios e empresas. Raro para nós</td></tr>
+</tbody></table>
+
+<div class="note"><b>Regra de bolso:</b> o modelo não <b>sabe</b> a informação? Use RAG. O modelo sabe, mas não <b>faz do jeito</b> que você quer, mesmo com bons exemplos no prompt? Aí considere LoRA. Ajuste fino é ruim para ensinar fatos novos: o modelo decora mal e continua inventando.</div>
+
+<div class="quiz">
+<h3>Teste de fixação 1</h3>
+<ol>
+<li>Você quer um chatbot que responda sobre o regulamento interno da sua empresa, que muda todo mês. Qual caminho?
+<ul><li>a) Treino completo</li><li>b) LoRA</li><li>c) RAG</li><li>d) Nenhum, o modelo já sabe</li></ul>
+<details><summary>Ver resposta</summary><div><b>c.</b> É conhecimento que o modelo nunca viu e que muda. Com RAG, basta atualizar os documentos, sem treinar nada.</div></details></li>
+<li>Por que "comece pelo prompt" é a regra?
+<details><summary>Ver resposta</summary><div>Porque custa zero, não precisa de dados de treino e você vê o resultado na hora. Muitas vezes resolve; quando não resolve, você já descobriu o que exatamente falta.</div></details></li>
+<li>Por que o treino completo de um modelo de 7B não cabe num PC comum?
+<details><summary>Ver resposta</summary><div>Treinar guarda, para cada parâmetro, o peso, o gradiente e dois números do otimizador Adam: cerca de 16 bytes. 7 bilhões × 16 bytes ≈ 112 GB, sem contar as ativações.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 2 ===================== -->
+<section class="band alt" id="prompt"><div class="wrap">
+<h2>2. Prompt: explicar bem e mostrar exemplos</h2>
+<div class="txt">
+<p>Um modelo instruct recebe uma conversa com papéis, que o <b>chat template</b> (página 1) transforma em tokens:</p>
+<ul>
+<li><b>system</b>: as regras do jogo ("Responda só com JSON"). Vale para a conversa toda.</li>
+<li><b>user</b>: a pergunta ou a tarefa.</li>
+<li><b>assistant</b>: as respostas do modelo. Você também pode escrever respostas "falsas" do assistant para servir de exemplo.</li>
+</ul>
+<p><b>Zero-shot</b> é pedir sem dar exemplo. <b>Few-shot</b> é colocar alguns pares pergunta → resposta já resolvidos antes da pergunta nova. O modelo imita o padrão: nomes dos campos, unidades, formato dos números. No projeto, isso levou o Qwen de 0 para 11 acertos em 12.</p>
+<p>O custo aparece em toda chamada: os exemplos viram tokens. No projeto o prompt foi de 61 para 251 tokens, cerca de 4 vezes mais para processar, e mais espaço gasto da janela de contexto.</p>
+</div>
+
+<div class="code"><div class="lbl">Few-shot: os exemplos entram como mensagens da conversa</div><pre><code data-src="s1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s1">msgs = [
+    {"role": "system", "content": "Extraia produto, quantidade, unidade e preço. Responda só com JSON."},
+    {"role": "user", "content": "Comprei 6 litros de leite por 21,20 reais."},                       # exemplo
+    {"role": "assistant", "content": '{"produto": "leite", "quantidade": 6, "unidade": "l", "preco": 21.2}'},
+    {"role": "user", "content": "Hoje gastei R$ 20,10 comprando 3 quilos de farinha."},              # a pergunta nova
+]
+texto = tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)</script>
+
+<ul class="txt">
+<li><b>Seja específico:</b> diga o formato, os nomes dos campos e o que fazer quando faltar informação.</li>
+<li><b>Exemplos variados:</b> eles ensinam mais do que a instrução. Se todos forem parecidos, o modelo copia até o que não devia.</li>
+<li><b>Modelos pequenos</b> (0,5B a 3B) dependem muito mais de exemplos do que os grandes.</li>
+</ul>
+
+<div class="quiz">
+<h3>Teste de fixação 2</h3>
+<ol>
+<li>Qual a diferença entre zero-shot e few-shot?
+<details><summary>Ver resposta</summary><div>Zero-shot: só a instrução. Few-shot: instrução + alguns exemplos já resolvidos no próprio prompt, que o modelo imita.</div></details></li>
+<li>No projeto, sem exemplos, o Qwen respondeu <code>"unidade": "quilogramas"</code> e <code>"preço_total"</code>. Por que o few-shot corrigiu isso?
+<details><summary>Ver resposta</summary><div>A instrução não dizia o nome exato dos campos nem a abreviação da unidade. Os exemplos mostraram <code>"preco"</code> e <code>"kg"</code>, e o modelo copiou o padrão.</div></details></li>
+<li>Qual o custo escondido do few-shot?
+<details><summary>Ver resposta</summary><div>Os exemplos vão junto em toda chamada: mais tokens para processar (mais lento, mais caro numa API) e menos espaço livre na janela de contexto.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 3 ===================== -->
+<section class="band" id="rag"><div class="wrap">
+<h2>3. RAG: buscar antes de responder</h2>
+<div class="txt">
+<p>O modelo só "sabe" o que estava nos dados de treino. Perguntado sobre algo que nunca viu, ele <b>inventa</b> com confiança (a alucinação da página 1). RAG resolve isso com uma ideia simples: <b>buscar o trecho certo e colar no prompt</b>, com a ordem "responda só com base nisto".</p>
+</div>
+
+<div class="anat" aria-label="As etapas de um RAG">
+  <div class="a" style="width:30%">Preparar (uma vez)<small>dividir os documentos em trechos (chunks) e indexar</small></div>
+  <div class="c">A cada pergunta<small>buscar os k trechos mais parecidos → montar o prompt com eles → o modelo responde</small></div>
+</div>
+
+<table class="stack">
+<thead><tr><th>Jeito de buscar</th><th>Como compara</th><th>Prós e contras</th></tr></thead>
+<tbody>
+<tr><td><b>Por palavras</b> (TF-IDF, BM25)</td><td>Conta palavras em comum; palavra rara vale mais</td><td>Simples, rápido, sem modelo. Mas "carro" não acha "automóvel"</td></tr>
+<tr><td><b>Por sentido</b> (embeddings)</td><td>Um modelo transforma cada texto num vetor; textos de sentido parecido ficam perto</td><td>Acha sinônimos e paráfrases. Precisa de um modelo de embeddings e de um banco de vetores (FAISS, Chroma, pgvector)</td></tr>
+<tr><td><b>Híbrida</b></td><td>As duas, somando as notas</td><td>O que costuma funcionar melhor em produção</td></tr>
+</tbody></table>
+
+<p class="txt">Modelos de embeddings multilíngues que entendem português: <a href="https://huggingface.co/intfloat/multilingual-e5-small">intfloat/multilingual-e5-small</a> (~470 MB) e <a href="https://huggingface.co/BAAI/bge-m3">BAAI/bge-m3</a> (~2,3 GB). No projeto usamos busca por palavras, para não baixar nada. Com embeddings, a busca ficaria assim:</p>
+
+<div class="code"><div class="lbl">Busca por sentido com sentence-transformers (variação; não executada por nós)</div><pre><code data-src="s2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s2"># pip install sentence-transformers   (baixa ~470 MB na 1ª vez)
+from sentence_transformers import SentenceTransformer
+emb = SentenceTransformer("intfloat/multilingual-e5-small")
+trechos = ["Multa: o atraso custa R$ 0,50 por livro por dia.", "Horário: abre de terça a sábado, das 9h às 18h."]
+v_trechos = emb.encode(["passage: " + t for t in trechos], normalize_embeddings=True)  # o e5 pede esses prefixos
+v_pergunta = emb.encode("query: Quanto pago se devolver o livro atrasado?", normalize_embeddings=True)
+print(trechos[(v_trechos @ v_pergunta).argmax()])     # acha a multa, mesmo sem a palavra "multa" na pergunta</script>
+
+<ul class="txt">
+<li><b>Tamanho do trecho</b> importa: pequeno demais perde o contexto, grande demais traz lixo junto. Algo entre um parágrafo e meia página é o começo comum.</li>
+<li><b>RAG não conserta o raciocínio.</b> No projeto, a busca achou o trecho certo ("Fecha aos domingos"), e mesmo assim o modelo de 0,5B respondeu "Sim, ela abriu no domingo". Modelo maior ou pergunta mais direta ajudam.</li>
+<li>Peça para ele dizer <b>"Não sei"</b> quando o trecho não responde. Isso reduz a invenção.</li>
+</ul>
+
+<div class="quiz">
+<h3>Teste de fixação 3</h3>
+<ol>
+<li>RAG muda os pesos do modelo?
+<details><summary>Ver resposta</summary><div>Não. Ele só muda o prompt: coloca nele os trechos encontrados na busca. Por isso, atualizar o conhecimento é só atualizar os documentos.</div></details></li>
+<li>Pergunta: "Quanto pago se devolver o livro atrasado?". O trecho diz "Multa: o atraso custa R$ 0,50". Qual busca tem mais chance de achar: por palavras ou por embeddings?
+<details><summary>Ver resposta</summary><div>Por embeddings. Na busca por palavras, só "atrasado" × "atraso" poderia ligar os dois, e nem isso bate sem tratar as variações da palavra. A busca por sentido entende que "pagar por devolver atrasado" é sobre multa.</div></details></li>
+<li>A busca achou o trecho certo, mas o modelo errou a resposta. O que tentar?
+<details><summary>Ver resposta</summary><div>Um modelo maior, uma instrução mais clara (ex.: "copie os números do texto"), menos trechos irrelevantes junto ou perguntas mais diretas. A busca já fez a parte dela.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 4 ===================== -->
+<section class="band alt" id="lora"><div class="wrap">
+<h2>4. LoRA e QLoRA: treinar só um pedacinho</h2>
+<div class="txt">
+<p>O ajuste fino (<b>SFT</b>, da página 1) continua o treino com exemplos do que você quer: pares pergunta → resposta certa. O problema é a memória: treinar todos os pesos exige guardar gradientes e o estado do otimizador para cada um.</p>
+<p>A sacada do <b>LoRA</b> (Low-Rank Adaptation): <b>congelar</b> os pesos originais <i>W</i> e treinar só duas matrizes finas, <i>A</i> e <i>B</i>, cujo produto é somado à camada:</p>
+<p style="text-align:center;font-size:1.15em"><b>W' = W + (α / r) · B · A</b></p>
+<p>Se <i>W</i> tem 896 × 4.864 números, <i>B</i> fica com 896 × r e <i>A</i> com r × 4.864. Com <b>r = 8</b> (o "posto"), são 8 × (896 + 4.864) = 46.080 números treináveis, contra 4.358.144 da matriz original: 1%. <i>B</i> começa zerada, então no início o modelo é exatamente o original.</p>
+</div>
+
+<div class="anat" aria-label="Uma camada com LoRA">
+  <div class="a" style="width:46%">W congelado<small>896 × 4.864 · 4,36 milhões de pesos · não muda</small></div>
+  <div class="c">+ B·A treinável<small>(896 × 8) · (8 × 4.864) · 46 mil pesos · vira o arquivo do adaptador</small></div>
+</div>
+
+<div class="bula">
+  <div class="card g"><h4>Os botões do LoRA <span>hiperparâmetros</span></h4><dl>
+  <dt>r (posto)</dt><dd>Largura de A e B. 8 a 16 é o comum; maior = mais capacidade e mais memória.</dd>
+  <dt>lora_alpha</dt><dd>Peso do ajuste (α / r). Costuma ser 2 × r.</dd>
+  <dt>target_modules</dt><dd>Em quais camadas pendurar. Só atenção (<code>q_proj</code>, <code>v_proj</code>) ou todas as lineares (melhor, um pouco mais caro).</dd>
+  <dt>taxa de aprendizado</dt><dd>Maior que no treino completo: 1e-4 a 5e-4.</dd></dl></div>
+  <div class="card"><h4>O adaptador <span>o resultado</span></h4><dl>
+  <dt>Arquivo</dt><dd>Só A e B: <code>adapter_model.safetensors</code>. No projeto, 17,6 MB contra 988 MB do modelo.</dd>
+  <dt>Uso</dt><dd>Carrega o modelo original + o adaptador. Dá para ter vários adaptadores e trocar.</dd>
+  <dt>Juntar</dt><dd><code>merge_and_unload()</code> soma B·A em W e gera um modelo normal, que depois pode virar GGUF (página 3).</dd></dl></div>
+  <div class="card"><h4>QLoRA <span>LoRA + 4 bits</span></h4><dl>
+  <dt>Ideia</dt><dd>O modelo congelado fica quantizado em 4 bits (NF4, da página 3); só A e B treinam em 16 bits.</dd>
+  <dt>Ganho</dt><dd>Um modelo de 7B ocupa ~5 GB em vez de 14 GB: o ajuste fino cabe na GPU T4 do Colab grátis.</dd>
+  <dt>Requisito</dt><dd><code>bitsandbytes</code>, que pede GPU. Na CPU, use LoRA normal em modelos pequenos.</dd></dl></div>
+</div>
+
+<div class="code"><div class="lbl">LoRA com a biblioteca peft (o mesmo do projeto)</div><pre><code data-src="s3"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s3">from peft import LoraConfig, get_peft_model
+config = LoraConfig(r=8, lora_alpha=16, lora_dropout=0.05, task_type="CAUSAL_LM",
+                    target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"])
+modelo = get_peft_model(modelo, config)    # congela o original e pendura A e B
+modelo.print_trainable_parameters()        # trainable params: 4,399,104 || all params: 498,431,872 || 0.88%</script>
+
+<ul class="txt">
+<li><b>Dados primeiro:</b> 50 a 1.000 exemplos bons e variados valem mais do que 10 mil ruins. Use o mesmo chat template do modelo.</li>
+<li><b>Perda só na resposta:</b> os tokens do prompt recebem o rótulo <code>-100</code> (ignorado). O modelo aprende a responder, não a repetir a pergunta.</li>
+<li><b>Cuidados:</b> poucos exemplos e muitas épocas = decoreba (overfitting, página 1). E o modelo pode "esquecer" um pouco do resto (esquecimento catastrófico); o LoRA sofre menos com isso porque W fica intacto.</li>
+<li><b>Ferramentas:</b> <code>peft</code> (as matrizes), <a href="https://huggingface.co/docs/trl/sft_trainer">TRL SFTTrainer</a> (o laço de treino pronto) e Unsloth (mais rápido e econômico no Colab).</li>
+</ul>
+
+<div class="quiz">
+<h3>Teste de fixação 4</h3>
+<ol>
+<li>Uma camada tem W de 2.048 × 2.048. Quantos pesos treináveis o LoRA com r = 16 adiciona?
+<ul><li>a) 2.048</li><li>b) 32.768</li><li>c) 65.536</li><li>d) 4.194.304</li></ul>
+<details><summary>Ver resposta</summary><div><b>c.</b> 16 × (2.048 + 2.048) = 65.536, cerca de 1,6% dos 4.194.304 de W.</div></details></li>
+<li>Por que a matriz B começa com zeros?
+<details><summary>Ver resposta</summary><div>Para que B·A = 0 no início: o modelo começa idêntico ao original, e o treino parte de um ponto que já funciona.</div></details></li>
+<li>Qual a diferença entre LoRA e QLoRA?
+<details><summary>Ver resposta</summary><div>No QLoRA, o modelo congelado é carregado em 4 bits (NF4) para caber na GPU. A e B são treinados igual. Economiza memória em troca de um pouco de velocidade e precisão.</div></details></li>
+<li>Você quer que o modelo "saiba" os preços atuais da sua loja. LoRA é uma boa ideia?
+<details><summary>Ver resposta</summary><div>Não. Preço é fato que muda, e ajuste fino decora fatos mal. Use RAG com a tabela de preços. LoRA serve para o jeito de responder, não para o conteúdo.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== PROJETO ===================== -->
+<section class="band proj" id="projeto"><div class="wrap">
+<h2>Projeto prático: prompt, RAG e LoRA no mesmo Qwen</h2>
+<p class="txt"><b>Objetivo:</b> resolver duas tarefas com o Qwen2.5-0.5B-Instruct. (1) Transformar frases de compra em JSON, primeiro só com prompt e depois com um adaptador LoRA treinado na CPU. (2) Responder perguntas sobre um regulamento inventado, sem e com RAG.</p>
+<div class="meta">
+<div><b>Tempo</b>uns 15 minutos (3 de treino)</div>
+<div><b>Onde roda</b>seu PC Windows, só CPU</div>
+<div><b>Custo</b>grátis</div>
+<div><b>Downloads</b>nenhum novo: usa o <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct">Qwen2.5-0.5B-Instruct</a> (988 MB) da página 1</div>
+<div><b>RAM</b>~3 GB (Passos 1 e 2) · ~7,5 GB de pico (Passo 3, medido)</div>
+</div>
+
+<h3>Pré-requisitos e instalação</h3>
+<p>Python 3.10 ou mais novo. Numa pasta vazia, por exemplo <code>C:\estudos\adaptar</code>:</p>
+<div class="code"><pre><code data-src="p0"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p0">python -m venv .venv
+.venv\Scripts\activate
+pip install torch safetensors transformers accelerate peft numpy</script>
+
+<h3>Os dados: <code>dados_compras.py</code></h3>
+<p>Gera 80 frases de treino e 12 de teste, todas inventadas. O teste usa <b>produtos e jeitos de escrever que o treino nunca viu</b> ("Na feira: biscoito, 6 pacotes, total de 59,30 reais."). Assim medimos se o modelo aprendeu a tarefa, e não se decorou as frases. A função <code>nota</code> confere os 4 campos.</p>
+<div class="code"><div class="lbl">dados_compras.py</div><pre><code data-src="p1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p1"># dados_compras.py — a tarefa dos Passos 1 e 3: "frase de compra -> JSON"
+# Exemplos inventados e gerados por código (sem dados de ninguém).
+import json, random, re
+
+INSTRUCAO = ("Extraia da frase o produto, a quantidade, a unidade e o preço total em reais. "
+             "Responda só com JSON.")
+
+# unidade "oficial" no JSON  ->  como ela aparece escrita na frase (plural)
+UNIDADES = {"kg": "quilos", "l": "litros", "dúzia": "dúzias", "pacote": "pacotes",
+            "caixa": "caixas", "lata": "latas", "garrafa": "garrafas"}
+TREINO_PRODUTOS = [("arroz", "kg"), ("feijão", "kg"), ("leite", "l"), ("ovos", "dúzia"),
+                   ("café", "pacote"), ("tomate", "kg"), ("banana", "dúzia"), ("sabão em pó", "caixa"),
+                   ("açúcar", "kg"), ("suco de uva", "l"), ("milho", "lata"), ("água", "garrafa")]
+TESTE_PRODUTOS = [("farinha", "kg"), ("azeite", "garrafa"), ("biscoito", "pacote"),
+                  ("ervilha", "lata"), ("detergente", "caixa"), ("vinagre", "garrafa"),
+                  ("batata", "kg"), ("iogurte", "l"), ("macarrão", "pacote"), ("laranja", "dúzia")]
+TREINO_MODELOS = ["Comprei {q} {u} de {p} por {r} reais.",
+                  "Paguei R$ {r} em {q} {u} de {p}.",
+                  "Levei {q} {u} de {p} no mercado e gastei {r} reais.",
+                  "{q} {u} de {p} saíram por R$ {r}."]
+TESTE_MODELOS = ["Hoje gastei R$ {r} comprando {q} {u} de {p}.",       # jeitos de escrever que o
+                 "Na feira: {p}, {q} {u}, total de {r} reais."]        # treino nunca viu
+
+
+def exemplo(produto, unidade, modelo, rng):
+    q = rng.randint(2, 9)
+    preco = round(q * rng.uniform(2, 15), 1)
+    r = f"{preco:.2f}".replace(".", ",")                            # 12,50 (jeito brasileiro)
+    frase = modelo.format(q=q, u=UNIDADES[unidade], p=produto, r=r)
+    resposta = {"produto": produto, "quantidade": q, "unidade": unidade, "preco": preco}
+    return frase, json.dumps(resposta, ensure_ascii=False)
+
+
+def gerar(produtos, modelos, n, semente):
+    rng = random.Random(semente)
+    return [exemplo(*rng.choice(produtos), rng.choice(modelos), rng) for _ in range(n)]
+
+
+TREINO = gerar(TREINO_PRODUTOS, TREINO_MODELOS, 80, semente=1)
+TESTE = gerar(TESTE_PRODUTOS, TESTE_MODELOS, 12, semente=2)
+
+
+def mensagens(frase, exemplos=()):
+    """Monta o chat: instrução + (opcional) exemplos resolvidos + a frase nova."""
+    msgs = [{"role": "system", "content": INSTRUCAO}]
+    for f, r in exemplos:
+        msgs += [{"role": "user", "content": f}, {"role": "assistant", "content": r}]
+    return msgs + [{"role": "user", "content": frase}]
+
+
+def nota(resposta, esperado):
+    """Devolve (leu_json, tudo_certo). Aceita o JSON mesmo com texto ou ``` em volta."""
+    achou = re.search(r"\{.*?\}", resposta, re.S)
+    try:
+        obtido = json.loads(achou.group()) if achou else None
+    except json.JSONDecodeError:
+        obtido = None
+    if not isinstance(obtido, dict):
+        return False, False
+    esperado = json.loads(esperado)
+    try:
+        certo = (str(obtido.get("produto", "")).lower() == esperado["produto"]
+                 and float(obtido.get("quantidade", -1)) == esperado["quantidade"]
+                 and obtido.get("unidade") == esperado["unidade"]
+                 and abs(float(obtido.get("preco", -1)) - esperado["preco"]) < 0.01)
+    except (TypeError, ValueError):
+        certo = False
+    return True, certo
+
+
+if __name__ == "__main__":
+    for f, r in TREINO[:3] + TESTE[:3]:
+        print(f, "->", r)</script>
+
+<h3>Passo 1: <code>prompt.py</code> (zero-shot × few-shot)</h3>
+<div class="code"><div class="lbl">prompt.py</div><pre><code data-src="p2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p2"># prompt.py — Passo 1: adaptar só com o prompt (zero-shot x few-shot)
+# Usa o Qwen2.5-0.5B-Instruct da página 1 (se não tiver, baixa 988 MB). RAM: ~3 GB.
+import time
+import torch
+from transformers import AutoTokenizer, AutoModelForCausalLM
+from dados_compras import TREINO, TESTE, mensagens, nota
+
+MODELO = "Qwen/Qwen2.5-0.5B-Instruct"
+
+
+def carregar():
+    tok = AutoTokenizer.from_pretrained(MODELO)
+    modelo = AutoModelForCausalLM.from_pretrained(MODELO, dtype=torch.float32)
+    return tok, modelo.eval()
+
+
+def responder(tok, modelo, msgs, max_tokens=60):
+    texto = tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+    entrada = tok(texto, return_tensors="pt")
+    with torch.no_grad():
+        saida = modelo.generate(**entrada, max_new_tokens=max_tokens, do_sample=False,
+                                pad_token_id=tok.eos_token_id)
+    return tok.decode(saida[0, entrada.input_ids.shape[1]:], skip_special_tokens=True).strip()
+
+
+def avaliar(tok, modelo, nome, exemplos=(), mostrar=2, erros=False):
+    t, leu, certos = time.perf_counter(), 0, 0
+    for i, (frase, esperado) in enumerate(TESTE):
+        resposta = responder(tok, modelo, mensagens(frase, exemplos))
+        j, c = nota(resposta, esperado)
+        leu, certos = leu + j, certos + c
+        if i < mostrar or (erros and not c):
+            print(f"  {frase}\n    -> {resposta!r}  {'OK' if c else 'ERRO'}")
+    n = len(TESTE)
+    print(f"{nome}: JSON lido {leu}/{n} | tudo certo {certos}/{n} | {time.perf_counter() - t:.0f} s\n")
+    return certos
+
+
+if __name__ == "__main__":
+    tok, modelo = carregar()
+    print("Esperado no 1º teste:", TESTE[0][1], "\n")
+    print("== Zero-shot: só a instrução")
+    avaliar(tok, modelo, "Zero-shot")
+    print("== Few-shot: instrução + 3 exemplos resolvidos")
+    avaliar(tok, modelo, "Few-shot (3 exemplos)", exemplos=TREINO[:3], erros=True)
+    def tamanho(msgs):
+        return len(tok(tok.apply_chat_template(msgs, tokenize=False)).input_ids)
+    curto, longo = tamanho(mensagens(TESTE[0][0])), tamanho(mensagens(TESTE[0][0], TREINO[:3]))
+    print(f"Tamanho do prompt: {curto} tokens (zero-shot) x {longo} tokens (few-shot)")</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o2">Esperado no 1º teste: {"produto": "farinha", "quantidade": 3, "unidade": "kg", "preco": 20.1}
+
+== Zero-shot: só a instrução
+  Hoje gastei R$ 20,10 comprando 3 quilos de farinha.
+    -> '```json\n{\n  "produto": "farinha",\n  "quantidade": 3,\n  "unidade": "quilogramas",\n  "preço_total": 9.00\n}\n```'  ERRO
+  Na feira: biscoito, 6 pacotes, total de 59,30 reais.
+    -> '```json\n{\n  "produto": "biscoito",\n  "quantidade": 6,\n  "unidade": "pacote",\n  "preço_total": 59.30\n}\n```'  ERRO
+Zero-shot: JSON lido 12/12 | tudo certo 0/12 | 41 s
+
+== Few-shot: instrução + 3 exemplos resolvidos
+  Hoje gastei R$ 20,10 comprando 3 quilos de farinha.
+    -> '{"produto": "farinha", "quantidade": 3, "unidade": "kg", "preco": 20.1}'  OK
+  Na feira: biscoito, 6 pacotes, total de 59,30 reais.
+    -> '{"produto": "biscoito", "quantidade": 6, "unidade": "pacote", "preco": 59.3}'  OK
+  Na feira: iogurte, 7 litros, total de 85,90 reais.
+    -> '{"produto": "iogurte", "quantidade": 7, "unidade": "litro", "preco": 85.9}'  ERRO
+Few-shot (3 exemplos): JSON lido 12/12 | tudo certo 11/12 | 36 s
+
+Tamanho do prompt: 61 tokens (zero-shot) x 251 tokens (few-shot)</script>
+<p><b>O que observar:</b> sem exemplos, o modelo até devolve JSON válido (12 de 12), mas inventa os nomes (<code>preço_total</code>, <code>quilogramas</code>) e erra contas: na farinha, o preço virou 9,00 em vez de 20,10. Com 3 exemplos, acertou 11 de 12. O único erro foi <code>"litro"</code> em vez de <code>"l"</code>: entre os 3 exemplos só havia um com litros. O preço disso: o prompt ficou 4 vezes maior, em toda chamada.</p>
+
+<h3>Passo 2: <code>rag.py</code> (regulamento inventado)</h3>
+<p>Um regulamento de uma biblioteca que não existe, com uma regra por linha (cada linha é um trecho). A busca é por palavras, com peso maior para as raras (ideia do TF-IDF), e sem acento, para "sábado" achar "sabado".</p>
+<div class="code"><div class="lbl">rag.py</div><pre><code data-src="p3"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p3"># rag.py — Passo 2: RAG mínimo. Busca o trecho certo num documento e põe no prompt.
+# O documento é inventado: o modelo NUNCA viu essas regras no treino. Sem download novo.
+import math, re, unicodedata
+from collections import Counter
+from prompt import carregar, responder
+
+DOCUMENTO = """
+Horário: a Biblioteca Comunitária Vila Esperança abre de terça a sábado, das 9h às 18h. Fecha aos domingos, segundas e feriados.
+Empréstimo: cada pessoa pode levar até 3 livros por vez, pelo prazo de 14 dias. Dá para renovar uma vez no balcão.
+Multa: o atraso custa R$ 0,50 por livro por dia. Com multa em aberto, não se faz novo empréstimo.
+Cadastro: para fazer a carteirinha, traga documento com foto e comprovante de endereço. A carteirinha é gratuita.
+Doações: aceitamos livros em bom estado às quartas-feiras. Não aceitamos enciclopédias nem livros didáticos vencidos.
+Computadores: há 4 computadores para uso livre, com limite de 1 hora por pessoa por dia.
+Eventos: toda primeira sexta-feira do mês tem clube de leitura às 19h, aberto ao público.
+"""
+TRECHOS = [t.strip() for t in DOCUMENTO.strip().split("\n")]          # 1 trecho por linha
+PALAVRAS_VAZIAS = set("a o as os de da do das dos e é em no na um uma por para pelo pela "
+                      "com que se ao à qual quanto quantos quantas como posso pode eu".split())
+
+
+def palavras(texto):
+    sem_acento = unicodedata.normalize("NFKD", texto.lower()).encode("ascii", "ignore").decode()
+    return [p for p in re.findall(r"[a-z0-9]+", sem_acento) if p not in PALAVRAS_VAZIAS]
+
+
+# Busca por palavras com peso (ideia do TF-IDF): palavra rara no documento vale mais.
+docs = [Counter(palavras(t)) for t in TRECHOS]
+idf = {p: math.log(len(docs) / sum(p in d for d in docs)) + 1 for d in docs for p in d}
+
+
+def buscar(pergunta, k=1):
+    pontos = [sum(idf.get(p, 0) * min(d[p], 1) for p in set(palavras(pergunta))) for d in docs]
+    melhores = sorted(range(len(TRECHOS)), key=lambda i: -pontos[i])[:k]
+    return [TRECHOS[i] for i in melhores]
+
+
+PERGUNTAS = ["Quantos livros posso levar emprestados e por quanto tempo?",
+             "Quanto custa a multa por atraso?",
+             "A biblioteca abre no domingo?",
+             "A biblioteca tem estacionamento?"]                               # não está no texto
+
+if __name__ == "__main__":
+    tok, modelo = carregar()
+    for pergunta in PERGUNTAS:
+        print(f"PERGUNTA: {pergunta}")
+        sem = responder(tok, modelo, [{"role": "user", "content":
+                        f"Na Biblioteca Comunitária Vila Esperança: {pergunta}"}], max_tokens=50)
+        print(f"  SEM RAG: {sem}")
+        contexto = "\n".join(buscar(pergunta))
+        print(f"  trecho achado: {contexto[:70]}...")
+        sistema = ("Você responde dúvidas sobre a biblioteca usando SÓ o texto abaixo. Responda em "
+                   "uma frase curta, copiando os números do texto. Se o texto não disser, "
+                   "responda: Não sei.\n\n" + contexto)
+        com = responder(tok, modelo, [{"role": "system", "content": sistema},
+                                      {"role": "user", "content": pergunta}], max_tokens=50)
+        print(f"  COM RAG: {com}\n")</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o3"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o3">PERGUNTA: Quantos livros posso levar emprestados e por quanto tempo?
+  SEM RAG: Como uma inteligência artificial, eu não tenho acesso a informações pessoais ou de pessoas físicas. No entanto, na biblioteca Vila Esperança, as regras sobre o uso de livros são geralmente bem definidas:
+  trecho achado: Empréstimo: cada pessoa pode levar até 3 livros por vez, pelo prazo de...
+  COM RAG: Pode levar até 3 livros por vez, por 14 dias.
+
+PERGUNTA: Quanto custa a multa por atraso?
+  SEM RAG: Desculpe, mas não tenho informações específicas sobre as multas de atraso em uma biblioteca comunitária na Vila Esperança. A biblioteca pode ter várias formas de pagamento e taxas variáveis dependendo do local
+  trecho achado: Multa: o atraso custa R$ 0,50 por livro por dia. Com multa em aberto, ...
+  COM RAG: R$ 0,50 por livro por dia.
+
+PERGUNTA: A biblioteca abre no domingo?
+  SEM RAG: A biblioteca Comunitária Vila Esperança está aberta todos os domingos, mas não há datas específicas para o horário de funcionamento durante o mês de outubro. No entanto, você pode visitar a
+  trecho achado: Horário: a Biblioteca Comunitária Vila Esperança abre de terça a sábad...
+  COM RAG: Sim, ela abriu no domingo.
+
+PERGUNTA: A biblioteca tem estacionamento?
+  SEM RAG: A biblioteca Comunitária Vila Esperança não possui instalações de estacionamento. No entanto, algumas informações importantes podem ser encontradas:
+
+1. O local é um espaço público e gratuito.
+
+2. As entradas são gratuit
+  trecho achado: Horário: a Biblioteca Comunitária Vila Esperança abre de terça a sábad...
+  COM RAG: Não sei.</script>
+<p><b>O que observar:</b> sem RAG, o modelo ou se esquiva ou <b>inventa</b> ("aberta todos os domingos", "não possui estacionamento"). Com RAG, a busca achou o trecho certo nas 4 perguntas e 3 respostas ficaram certas, inclusive o "Não sei" honesto sobre o estacionamento, que não está no texto. O erro do domingo é a lição: o trecho dizia "Fecha aos domingos", mas o modelo de 0,5B não fez a ligação. A busca funcionou; faltou raciocínio. Um detalhe: na nossa primeira versão do prompt (contexto e pergunta juntos na mensagem do usuário), ele também errou a 1ª pergunta ("12 livros (3 x 4 dias)"). Pôr o contexto na mensagem <code>system</code>, com "copie os números do texto", resolveu.</p>
+
+<h3>Passo 3: <code>lora.py</code> (treinar o adaptador na CPU)</h3>
+<p>Mesma tarefa do Passo 1, mas agora o modelo aprende o formato nos pesos (nas matrizes A e B), com as 80 frases de treino. Depois, testamos <b>só com a instrução</b>, sem exemplos no prompt. O laço de treino é o mesmo da página 1: perda → backward → passo.</p>
+<div class="code"><div class="lbl">lora.py</div><pre><code data-src="p4"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p4"># lora.py — Passo 3: ensinar o formato com LoRA, sem exemplos no prompt
+# Treina só os adaptadores (~1% dos pesos) na CPU. RAM: pico de ~7,5 GB. Tempo: uns 4 minutos.
+import os, random, time
+import torch
+from peft import LoraConfig, get_peft_model
+from prompt import carregar, avaliar, responder
+from dados_compras import TREINO, mensagens
+
+torch.manual_seed(0)
+tok, modelo = carregar()
+
+# 1) Pendura matrizes pequenas (A e B, posto 8) ao lado das camadas lineares do modelo
+config = LoraConfig(r=8, lora_alpha=16, lora_dropout=0.05, task_type="CAUSAL_LM",
+                    target_modules=["q_proj", "k_proj", "v_proj", "o_proj",
+                                    "gate_proj", "up_proj", "down_proj"])
+modelo = get_peft_model(modelo, config)
+treina = sum(p.numel() for p in modelo.parameters() if p.requires_grad)
+total = sum(p.numel() for p in modelo.parameters())
+print(f"Pesos treináveis: {treina:,} de {total:,} ({treina / total:.2%})".replace(",", "."))
+
+
+# 2) Cada exemplo vira tokens. A perda só conta na RESPOSTA (o prompt fica com -100)
+def preparar(frase, resposta):
+    prompt = tok.apply_chat_template(mensagens(frase), tokenize=False, add_generation_prompt=True)
+    ids_p = tok(prompt).input_ids
+    ids_r = tok(resposta + "<|im_end|>").input_ids
+    return ids_p + ids_r, [-100] * len(ids_p) + ids_r
+
+
+def lote(exemplos):
+    maior = max(len(ids) for ids, _ in exemplos)
+    ids = [x + [tok.pad_token_id] * (maior - len(x)) for x, _ in exemplos]
+    rot = [y + [-100] * (maior - len(y)) for _, y in exemplos]
+    mask = [[1] * len(x) + [0] * (maior - len(x)) for x, _ in exemplos]
+    return torch.tensor(ids), torch.tensor(rot), torch.tensor(mask)
+
+
+dados = [preparar(f, r) for f, r in TREINO]
+otimizador = torch.optim.AdamW([p for p in modelo.parameters() if p.requires_grad], lr=5e-4)
+EPOCAS, TAM_LOTE = 2, 8
+
+# 3) O mesmo laço de treino da página 1: perda -> backward -> passo
+modelo.train()
+t, passo = time.perf_counter(), 0
+for epoca in range(EPOCAS):
+    random.Random(epoca).shuffle(dados)
+    for i in range(0, len(dados), TAM_LOTE):
+        ids, rot, mask = lote(dados[i:i + TAM_LOTE])
+        perda = modelo(input_ids=ids, attention_mask=mask, labels=rot).loss
+        perda.backward()
+        otimizador.step()
+        otimizador.zero_grad()
+        passo += 1
+        if passo % 2 == 1 or passo == EPOCAS * len(dados) // TAM_LOTE:
+            print(f"passo {passo:2d}  perda {perda.item():.3f}  ({time.perf_counter() - t:.0f} s)")
+modelo.eval()
+
+# 4) Teste nas frases que o treino nunca viu, SEM exemplos no prompt
+print("\n== Depois do LoRA (zero-shot)")
+avaliar(tok, modelo, "LoRA zero-shot", erros=True)
+
+# 5) O adaptador é um arquivo pequeno, separado do modelo original
+modelo.save_pretrained("saida/adaptador")
+mb = os.path.getsize("saida/adaptador/adapter_model.safetensors") / 1e6
+print(f"Adaptador salvo: saida/adaptador/adapter_model.safetensors ({mb:.1f} MB)")
+
+# 6) O modelo ainda sabe conversar? Mesma pergunta com e sem o adaptador
+pergunta = [{"role": "user", "content": "Em uma frase: o que é um gato?"}]
+print("\nCom adaptador:", responder(tok, modelo, pergunta, max_tokens=30))
+with modelo.disable_adapter():
+    print("Sem adaptador:", responder(tok, modelo, pergunta, max_tokens=30))</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o4"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o4">Pesos treináveis: 4.399.104 de 498.431.872 (0.88%)
+passo  1  perda 0.477  (10 s)
+passo  3  perda 0.048  (28 s)
+passo  5  perda 0.020  (45 s)
+passo  7  perda 0.013  (62 s)
+passo  9  perda 0.003  (80 s)
+passo 11  perda 0.002  (98 s)
+passo 13  perda 0.001  (115 s)
+passo 15  perda 0.001  (133 s)
+passo 17  perda 0.000  (151 s)
+passo 19  perda 0.000  (168 s)
+passo 20  perda 0.000  (176 s)
+
+== Depois do LoRA (zero-shot)
+  Hoje gastei R$ 20,10 comprando 3 quilos de farinha.
+    -> '{"produto": "farinha", "quantidade": 3, "unidade": "kg", "preco": 20.1}'  OK
+  Na feira: biscoito, 6 pacotes, total de 59,30 reais.
+    -> '{"produto": "biscoito", "quantidade": 6, "unidade": "pacote", "preco": 59.3}'  OK
+  Na feira: vinagre, 8 garrafas, total de 108,70 reais.
+    -> '{"produto": "vinagre", "quantidade": 8, "unidade": "garrafa", "preco": 10.87}'  ERRO
+LoRA zero-shot: JSON lido 12/12 | tudo certo 11/12 | 35 s
+
+Adaptador salvo: saida/adaptador/adapter_model.safetensors (17.6 MB)
+
+Com adaptador: "O gato é um animal de estimação, conhecido por sua inteligência e habilidade para se comunicar através da expressão de
+Sem adaptador: O que é um gato? Um gato é um animal de família Felidae, que inclui cerca de 300 espéc</script>
+<p><b>O que observar:</b> só 0,88% dos pesos treinaram, e em 3 minutos de CPU o modelo passou de 0 para 11 acertos em 12 <b>sem nenhum exemplo no prompt</b> (61 tokens em vez de 251), com frases e produtos que nunca viu. O erro: <code>108,70</code> virou <code>10.87</code>, e no few-shot essa mesma frase deu certo. O treino tinha 7 preços acima de 100, então não faltou exemplo desse tamanho: com só 80 frases, um modelo de 0,5B ainda escorrega numa ou noutra. Por isso se mede num <b>conjunto de teste separado</b>, e não pela perda do treino. A perda chegou a quase zero rápido, sinal de que o modelo já decorou as 80 frases; mais épocas não ajudariam. O adaptador tem 17,6 MB, contra 988 MB do modelo. No fim, o modelo com adaptador ainda conversa, mas a resposta começa com uma aspa: um pequeno "vício" que o treino de JSON deixou.</p>
+
+<h3>Se der erro</h3>
+<table class="stack">
+<thead><tr><th>Mensagem</th><th>Causa provável</th><th>Solução</th></tr></thead>
+<tbody>
+<tr><td><code>ModuleNotFoundError: No module named 'peft'</code></td><td>Faltou instalar</td><td><code>pip install peft</code></td></tr>
+<tr><td><code>Target modules ... not found in the base model</code></td><td>Outro modelo usa outros nomes de camada (no GPT-2, por exemplo, é <code>c_attn</code>)</td><td>Use <code>target_modules="all-linear"</code> ou veja os nomes com <code>print(modelo)</code></td></tr>
+<tr><td><code>MemoryError</code> ou PC travando no Passo 3</td><td>Treino guarda ativações de 8 frases por vez</td><td>Feche programas ou baixe <code>TAM_LOTE</code> para 4</td></tr>
+<tr><td>Números um pouco diferentes dos nossos</td><td>Versões diferentes de torch/transformers e a ordem das contas na CPU</td><td>Normal; o padrão (0 → 11 acertos) deve se manter</td></tr>
+</tbody></table>
+
+<h3>Variação: QLoRA num modelo maior, no Colab grátis</h3>
+<p>No <a href="https://colab.research.google.com/">Google Colab</a>, escolha <i>Ambiente de execução → Alterar o tipo → GPU T4</i>. O modelo de 3B (~6 GB de download) entra em 4 bits na GPU, e o resto é o mesmo <code>lora.py</code>, com os tensores enviados para a GPU (<code>.to("cuda")</code>).</p>
+<div class="code"><pre><code data-src="p5"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p5">!pip install -q transformers peft bitsandbytes accelerate
+import torch
+from transformers import AutoModelForCausalLM, BitsAndBytesConfig
+from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+
+q4 = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16)
+modelo = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-3B-Instruct", quantization_config=q4, device_map="auto")
+modelo = prepare_model_for_kbit_training(modelo)
+modelo = get_peft_model(modelo, LoraConfig(r=16, lora_alpha=32, target_modules="all-linear", task_type="CAUSAL_LM"))
+modelo.print_trainable_parameters()</script>
+<p><span class="small" style="color:inherit">Esta variação não foi executada por nós.</span></p>
+</div></section>
+
+<!-- ===================== RESUMO ===================== -->
+<section class="band end" id="resumo"><div class="wrap">
+<h2>Resumo em 5 linhas</h2>
+<ol class="txt">
+<li>Adaptar um LLM tem quatro degraus: prompt, RAG, LoRA/QLoRA e treino completo. Comece pelo mais barato.</li>
+<li>Prompt few-shot (exemplos resolvidos) ensina formato na hora, mas cobra tokens em toda chamada.</li>
+<li>RAG dá ao modelo o conhecimento que ele não tem: busca o trecho e cola no prompt. Não conserta raciocínio fraco.</li>
+<li>LoRA congela W e treina B·A (~1% dos pesos): adaptador pequeno, bom para comportamento e formato, ruim para fatos.</li>
+<li>QLoRA = modelo em 4 bits + LoRA: é o que faz um 7B caber na T4 do Colab grátis.</li>
+</ol>
+<p><b>Próximo assunto sugerido:</b> página 5, <b>Arquiteturas</b> (Transformer por dentro, atenção, MoE). É lá que você entende o que são o <code>q_proj</code> e o <code>down_proj</code> em que penduramos o LoRA.</p>
+</div></section>
+
+<!-- ===================== FONTES ===================== -->
+<section class="band" id="fontes"><div class="wrap">
+<h2>Fontes</h2>
+<p class="small">Consultadas em dezembro de 2026. Versões de bibliotecas mudam rápido: se um comando falhar, confira a documentação oficial.</p>
+<ul class="src">
+<li><a href="https://huggingface.co/docs/peft/index">Hugging Face: PEFT</a> (LoRA, QLoRA e outros métodos de ajuste leve)</li>
+<li><a href="https://huggingface.co/docs/trl/sft_trainer">Hugging Face: TRL SFTTrainer</a> (laço de ajuste fino pronto)</li>
+<li><a href="https://huggingface.co/docs/transformers/main/chat_templating">Hugging Face: Chat templates</a> (papéis system, user e assistant)</li>
+<li><a href="https://arxiv.org/abs/2106.09685">Hu et al. (2021): LoRA</a> · <a href="https://arxiv.org/abs/2305.14314">Dettmers et al. (2023): QLoRA</a></li>
+<li><a href="https://arxiv.org/abs/2005.11401">Lewis et al. (2020): Retrieval-Augmented Generation</a> · <a href="https://arxiv.org/abs/2005.14165">Brown et al. (2020): few-shot no GPT-3</a></li>
+<li><a href="https://sbert.net/">Sentence Transformers</a> · <a href="https://huggingface.co/intfloat/multilingual-e5-small">intfloat/multilingual-e5-small</a> · <a href="https://huggingface.co/BAAI/bge-m3">BAAI/bge-m3</a></li>
+<li><a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct">Qwen/Qwen2.5-0.5B-Instruct</a></li>
+</ul>
+</div></section>
+
+<script>
+{
+  for (const c of document.querySelectorAll('code[data-src]')) {
+    const s = document.getElementById(c.dataset.src);
+    if (s) c.textContent = s.textContent.replace(/^\n/, '');
+  }
+  for (const b of document.querySelectorAll('.code button')) {
+    b.addEventListener('click', async () => {
+      const t = b.parentElement.querySelector('code').textContent;
+      try { await navigator.clipboard.writeText(t); b.textContent = 'Copiado'; }
+      catch (e) { b.textContent = 'Selecione e copie'; }
+      setTimeout(() => { b.textContent = 'Copiar'; }, 1800);
+    });
+  }
+}
+</script>
+</body>
+</html>

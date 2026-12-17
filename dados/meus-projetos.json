@@ -1,0 +1,10 @@
+[
+  {
+    "nome": "Piper TTS com a minha voz",
+    "resumo": "Fine-tuning do Piper com 150 frases minhas, a partir do pt_BR-faber-medium, exportado para ONNX.",
+    "paginas": ["02-formatos", "06-voz"],
+    "github": "",
+    "huggingface": "",
+    "pasta": "meus-projetos/piper-minha-voz"
+  }
+]

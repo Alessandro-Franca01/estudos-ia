@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estudos de IA</title>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/estilo.css"></head>
+<body>
+<header class="band hero"><div class="wrap"><span class="tag">Trilha de estudos</span>
+<h1>Estudos de IA: modelos, formatos e treinamento</h1>
+<p>Páginas de estudo em português, com teoria curta, testes e projetos práticos que rodam na CPU ou no Colab.</p></div></header>
+<section class="band"><div class="wrap"><h2>Trilha</h2>
+<table><thead><tr><th>#</th><th>Assunto</th><th>Status</th></tr></thead><tbody>
+<tr><td>1</td><td>Fundamentos</td><td>em breve</td></tr>
+<tr><td>2</td><td><a href="paginas/02-formatos.html">Formatos de modelos</a></td><td>pronta</td></tr>
+<tr><td>3</td><td>Quantização</td><td>em breve</td></tr>
+<tr><td>4</td><td>Adaptar modelos (prompt, RAG, LoRA…)</td><td>em breve</td></tr>
+<tr><td>5</td><td>Arquiteturas</td><td>em breve</td></tr>
+<tr><td>6</td><td>Voz (TTS e STT)</td><td>em breve</td></tr>
+<tr><td>7</td><td>Ecossistema</td><td>em breve</td></tr>
+<tr><td>8</td><td>Hardware</td><td>em breve</td></tr>
+<tr><td>9</td><td>Avaliação</td><td>em breve</td></tr>
+<tr><td>10</td><td>Ética e privacidade</td><td>em breve</td></tr>
+</tbody></table></div></section>
+<section class="band alt"><div class="wrap"><h2>Meus projetos</h2><div class="bula" id="proj"></div></div></section>
+<script>
+{
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const lk = (u, t) => u ? `<a href="${esc(u)}">${t}</a>` : '';
+  fetch('meus-projetos.json').then(r => r.json()).then(ps => {
+    document.getElementById('proj').innerHTML = ps.map(p => `<div class="card g"><h4>${esc(p.nome)}</h4><dl><dd>${esc(p.resumo)}</dd><dd>${[lk(p.github,'GitHub'), lk(p.huggingface,'Hugging Face')].filter(Boolean).join(' · ')}</dd></dl></div>`).join('');
+  }).catch(() => {});
+}
+</script>
+</body></html>

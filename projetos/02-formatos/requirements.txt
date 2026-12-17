@@ -1,0 +1,7 @@
+torch
+safetensors
+onnx
+onnxscript
+onnxruntime
+numpy
+# variações: openvino, piper-tts

@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Formatos de modelos de IA</title>
+<meta name="claude:search" content="Página de estudo em português sobre formatos de arquivos de modelos de IA: checkpoint .ckpt/.pt, pickle, safetensors e formatos exportados como ONNX, GGUF, CTranslate2, TensorRT, Core ML, LiteRT e OpenVINO. Tem teoria curta, tabelas, testes de fixação com respostas escondidas e um projeto prático em Python que salva um mesmo modelo em vários formatos. Visual de bula de remédio, verde e rosa.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/estilo.css">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+<div class="wrap grid">
+  <div>
+    <span class="tag">Trilha de estudos · Página 2 de 10</span>
+    <h1>Formatos de modelos: o que tem em cada arquivo</h1>
+    <p>Um mesmo modelo pode virar <code>.ckpt</code>, <code>.safetensors</code>, <code>.onnx</code> ou <code>.gguf</code>. Aqui você aprende o que cada um guarda, qual é seguro abrir e qual usar para rodar no seu PC.</p>
+    <p class="small" style="color:inherit;opacity:.85">Tempo de leitura: uns 40 minutos. Projeto prático: uns 30 minutos na CPU do seu Windows.</p>
+  </div>
+  <div class="path" aria-label="Caminho de um modelo: treinar, guardar e entregar">
+    <div class="stage"><b>1. Treinar</b>
+      <div class="box">.ckpt / .pt<small>checkpoint completo: pesos + otimizador + época</small></div>
+      <div class="arrow">↓ tira só os pesos</div>
+      <div class="box p">.safetensors<small>só pesos, seguro de abrir</small></div>
+    </div>
+    <div class="stage"><b>2. Guardar e trocar</b>
+      <div class="box">.bin (pickle)<small>antigo no Hugging Face, executa código ao abrir</small></div>
+      <div class="arrow">→ exportar</div>
+      <div class="box p">GGUF<small>LLMs no llama.cpp / Ollama</small></div>
+      <div class="box p">CTranslate2<small>Whisper, tradutores</small></div>
+    </div>
+    <div class="stage"><b>3. Entregar (rodar)</b>
+      <div class="box e">ONNX<small>roda em quase tudo (seu Piper!)</small></div>
+      <div class="box">OpenVINO<small>CPU/GPU Intel</small></div>
+      <div class="box">TensorRT<small>só GPU NVIDIA</small></div>
+      <div class="box">Core ML · LiteRT<small>iPhone/Mac · Android</small></div>
+    </div>
+  </div>
+</div>
+</header>
+
+<nav aria-label="Seções"><div class="scroll">
+<a href="#dentro">1. O que tem dentro</a><a href="#seguranca">2. Pickle x safetensors</a><a href="#exportados">3. Formatos exportados</a><a href="#piper">4. O caminho do seu Piper</a><a href="#projeto">Projeto prático</a><a href="#resumo">Resumo</a><a href="#fontes">Fontes</a><a href="../index.html">← Trilha</a>
+</div></nav>
+
+<!-- ===================== 1 ===================== -->
+<section class="band" id="dentro"><div class="wrap">
+<h2>1. O que tem dentro de um arquivo de modelo</h2>
+<div class="txt">
+<p>Lembra da página 1: <b>modelo = arquitetura + pesos</b>. A arquitetura é a receita (quais camadas, em que ordem). Os pesos são os números aprendidos no treino. Um arquivo de modelo pode guardar <b>só os pesos</b>, <b>os pesos e mais coisas do treino</b>, ou <b>a receita inteira já "cozida"</b> para rodar sem o código original.</p>
+<p>Analogia: o <b>checkpoint</b> é uma foto da cozinha no meio do preparo (ingredientes, panelas no fogo, timer). Os <b>pesos</b> são o bolo pronto. O <b>formato exportado</b> é o bolo embalado com rótulo, pronto para qualquer loja vender.</p>
+</div>
+
+<table class="stack">
+<thead><tr><th>Tipo de arquivo</th><th>O que guarda</th><th>Para que serve</th><th>Precisa do código Python do modelo?</th></tr></thead>
+<tbody>
+<tr><td><b>Checkpoint</b> (<code>.ckpt</code>, <code>.pt</code>, <code>.pth</code>)</td><td>Pesos + estado do otimizador + época + configurações</td><td>Pausar e continuar o treino, fazer fine-tuning</td><td>Sim</td></tr>
+<tr><td><b>Só pesos</b> (<code>.safetensors</code>, <code>.bin</code>, <code>.pt</code>)</td><td>Dicionário "nome da camada → tensor"</td><td>Compartilhar e carregar o modelo para usar</td><td>Sim (ou uma biblioteca que já conhece a arquitetura, como a <code>transformers</code>)</td></tr>
+<tr><td><b>Exportado</b> (<code>.onnx</code>, <code>.gguf</code>, <code>.engine</code>…)</td><td>Pesos + o "grafo" das contas (a receita) num formato próprio</td><td>Rodar rápido em outro programa, linguagem ou aparelho</td><td>Não. O runtime (o "motor" que executa) já entende o arquivo</td></tr>
+</tbody></table>
+
+<h3>Termos que aparecem o tempo todo</h3>
+<ul class="txt">
+<li><b>Tensor</b>: uma tabela de números com várias dimensões (um vetor, uma matriz, um "cubo"…). Os pesos são tensores.</li>
+<li><b>state_dict</b>: no PyTorch, o dicionário com os nomes das camadas e seus tensores. Exemplo: <code>"camadas.0.weight" → tensor 256×20</code>.</li>
+<li><b>Estado do otimizador</b>: memória extra que o otimizador usa para treinar. O <b>Adam</b> guarda <b>dois números extras para cada peso</b> (médias móveis do gradiente). Por isso um checkpoint costuma ser bem maior que os pesos sozinhos.</li>
+<li><b>Grafo</b>: o desenho das contas do modelo (multiplica aqui, soma ali, aplica ReLU…). Formatos exportados guardam esse grafo, por isso não precisam do seu código Python.</li>
+<li><b>Runtime</b>: o programa que executa o modelo exportado. Exemplos: ONNX Runtime, llama.cpp, OpenVINO.</li>
+</ul>
+
+<div class="note"><b>Medido no projeto prático desta página:</b> a mesma rede pequena ficou com <b>848 KB</b> como checkpoint com otimizador Adam e <b>283 KB</b> só com os pesos. Quase 3 vezes maior: pesos + 2 números do Adam por peso.</div>
+
+<div class="code"><div class="lbl">Salvar checkpoint x salvar só pesos (PyTorch)</div><pre><code data-src="s1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s1">import torch
+# Checkpoint completo: para CONTINUAR o treino depois
+torch.save({"model": modelo.state_dict(),
+            "optim": otimizador.state_dict(),
+            "epoca": 15}, "checkpoint.ckpt")
+
+# Só os pesos: para USAR o modelo
+torch.save(modelo.state_dict(), "pesos.pt")
+
+# Carregar: você precisa criar a arquitetura antes (o "molde")
+modelo = MinhaRede()
+modelo.load_state_dict(torch.load("pesos.pt", weights_only=True))</script>
+
+<p class="small">Extensões são só convenção: <code>.ckpt</code>, <code>.pt</code> e <code>.pth</code> são, por dentro, o mesmo tipo de arquivo do <code>torch.save</code> (um ZIP com pickle dentro). O <code>.ckpt</code> do PyTorch Lightning (usado pelo Piper) é um checkpoint desse tipo com campos extras do Lightning.</p>
+
+<div class="quiz">
+<h3>Teste de fixação 1</h3>
+<ol>
+<li>Você quer <b>continuar um treino</b> que parou na época 300. Qual arquivo precisa?
+<ul><li>a) <code>modelo.onnx</code></li><li>b) <code>pesos.safetensors</code></li><li>c) <code>checkpoint.ckpt</code> com estado do otimizador</li><li>d) <code>modelo.gguf</code></li></ul>
+<details><summary>Ver resposta</summary><div><b>c.</b> Para continuar o treino de onde parou, você precisa também do estado do otimizador e da época. Só os pesos permitem recomeçar, mas o otimizador "esquece" o que tinha acumulado.</div></details></li>
+<li>Por que um checkpoint com Adam fica perto de 3 vezes o tamanho dos pesos?
+<details><summary>Ver resposta</summary><div>Porque o Adam guarda dois valores extras por peso (média do gradiente e média do gradiente ao quadrado). Pesos + 2 extras ≈ 3 vezes.</div></details></li>
+<li>Verdadeiro ou falso: para usar um <code>.pt</code> que só tem o <code>state_dict</code>, basta abrir o arquivo; não precisa do código da arquitetura.
+<details><summary>Ver resposta</summary><div><b>Falso.</b> O <code>state_dict</code> é só "nome → números". Você precisa criar a classe do modelo (o molde) e depois encaixar os pesos com <code>load_state_dict</code>.</div></details></li>
+<li>Em uma frase: o que um formato exportado (como ONNX) guarda que um <code>state_dict</code> não guarda?
+<details><summary>Ver resposta</summary><div>O grafo das contas (a arquitetura descrita no próprio arquivo), por isso roda sem o seu código Python.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 2 ===================== -->
+<section class="band alt" id="seguranca"><div class="wrap">
+<h2>2. Pickle x safetensors: qual é seguro abrir</h2>
+<div class="txt">
+<p><b>Pickle</b> é o jeito padrão do Python de salvar objetos em arquivo. O problema: para "recriar" um objeto, o pickle pode <b>chamar qualquer função</b>. Então um arquivo pickle malicioso pode executar código no seu PC <b>só de ser aberto</b>. É como um pacote que se abre sozinho dentro da sua casa.</p>
+<p>O <code>torch.save</code> usa pickle. Os antigos <code>pytorch_model.bin</code> do Hugging Face também. Por isso surgiram duas defesas:</p>
+</div>
+<div class="bula">
+  <div class="card"><h4>weights_only=True <span>PyTorch</span></h4><dl>
+  <dt>O que faz</dt><dd>O <code>torch.load</code> só aceita tensores, tipos simples e classes liberadas. Bloqueia o resto.</dd>
+  <dt>Desde quando</dt><dd>É o padrão a partir do PyTorch 2.6.</dd>
+  <dt>Atenção</dt><dd>A documentação diz que reduz o risco, mas não elimina. Arquivos antigos podem exigir <code>weights_only=False</code>: só use isso com arquivos de quem você confia.</dd></dl></div>
+  <div class="card g"><h4>safetensors <span>.safetensors</span></h4><dl>
+  <dt>O que faz</dt><dd>Formato criado pela Hugging Face que guarda só tensores: um cabeçalho em JSON + os bytes dos números. Não tem como executar código.</dd>
+  <dt>Vantagens</dt><dd>Seguro; rápido (zero-copy: lê direto do disco sem copiar); dá para carregar só um pedaço (lazy loading).</dd>
+  <dt>Atenção</dt><dd>Não guarda o otimizador nem a arquitetura. É "só pesos".</dd></dl></div>
+</div>
+
+<h3>Anatomia de um .safetensors</h3>
+<div class="anat" aria-label="Estrutura do arquivo safetensors">
+  <div class="a">8 bytes<small>tamanho do cabeçalho</small></div>
+  <div class="b">Cabeçalho JSON<small>nome, tipo, forma e posição de cada tensor</small></div>
+  <div class="c">Bytes dos tensores<small>os números, um atrás do outro</small></div>
+</div>
+<p class="txt">Exemplo real do cabeçalho, tirado do projeto prático: <code>camadas.0.bias {'dtype': 'F32', 'shape': [256], 'data_offsets': [0, 1024]}</code>. Leia assim: "o tensor <i>camadas.0.bias</i> tem 256 números em float32 e mora entre o byte 0 e o 1024" (256 × 4 bytes = 1024).</p>
+
+<div class="code"><div class="lbl">Salvar e carregar com safetensors</div><pre><code data-src="s2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s2">from safetensors.torch import save_file, load_file
+from safetensors import safe_open
+
+save_file(modelo.state_dict(), "pesos.safetensors")      # salvar
+pesos = load_file("pesos.safetensors")                   # carregar tudo
+modelo.load_state_dict(pesos)
+
+# Carregar só UM tensor, sem ler o arquivo inteiro
+with safe_open("pesos.safetensors", framework="pt") as f:
+    print(list(f.keys()))
+    bias = f.get_tensor("camadas.0.bias")</script>
+
+<div class="note"><b>Exemplo real no Hugging Face:</b> o repositório <a href="https://huggingface.co/openai-community/gpt2/tree/main">openai-community/gpt2</a> tem o mesmo modelo como <code>model.safetensors</code> (548 MB) e <code>pytorch_model.bin</code> (548 MB, pickle). Mesmo tamanho, mesmos números; só muda o "envelope". A biblioteca <code>transformers</code> prefere o safetensors quando existe.</div>
+<div class="note warn"><b>Regra de bolso:</b> baixou de um desconhecido? Prefira <code>.safetensors</code>, <code>.gguf</code> ou <code>.onnx</code>. Se só houver <code>.bin</code>/<code>.pt</code>/<code>.ckpt</code>, carregue com <code>weights_only=True</code> e nunca troque para <code>False</code> sem confiar na fonte. O Hugging Face faz uma varredura de pickles e mostra avisos na página do arquivo, mas isso é ajuda, não garantia.</div>
+
+<div class="quiz">
+<h3>Teste de fixação 2</h3>
+<ol>
+<li>Por que abrir um pickle de um estranho é perigoso?
+<details><summary>Ver resposta</summary><div>Porque, para reconstruir objetos, o pickle pode chamar qualquer função Python. Um arquivo malicioso pode rodar comandos no seu PC só por ser carregado. No projeto prático você vê isso acontecer com um exemplo inofensivo (um <code>print</code>).</div></details></li>
+<li>Qual destes <b>não</b> executa código ao ser carregado?
+<ul><li>a) <code>pytorch_model.bin</code></li><li>b) <code>model.safetensors</code></li><li>c) <code>checkpoint.ckpt</code></li><li>d) <code>pesos.pth</code></li></ul>
+<details><summary>Ver resposta</summary><div><b>b.</b> Os outros três são arquivos do <code>torch.save</code>, que usam pickle por dentro.</div></details></li>
+<li>O que os primeiros 8 bytes de um <code>.safetensors</code> dizem?
+<details><summary>Ver resposta</summary><div>O tamanho (em bytes) do cabeçalho JSON que vem logo depois. Assim o programa sabe onde o cabeçalho acaba e os números começam.</div></details></li>
+<li>Seu código antigo deu erro <code>UnpicklingError</code> depois de atualizar o PyTorch. O que mudou e o que fazer?
+<details><summary>Ver resposta</summary><div>Desde o PyTorch 2.6, <code>torch.load</code> usa <code>weights_only=True</code> por padrão e bloqueia objetos que não são tensores. Se o arquivo é seu ou de fonte confiável, passe <code>weights_only=False</code>, ou libere só a classe necessária com <code>torch.serialization.add_safe_globals</code>. Melhor ainda: salve só o <code>state_dict</code> ou em safetensors.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 3 ===================== -->
+<section class="band" id="exportados"><div class="wrap">
+<h2>3. Formatos exportados: a "bula" de cada um</h2>
+<p class="txt"><b>Exportar</b> é converter o modelo para um formato que um runtime específico entende e roda rápido. Cada formato foi feito para um "lugar": navegador, celular, GPU NVIDIA, CPU Intel, chat local… Escolha pelo lugar onde o modelo vai rodar.</p>
+
+<div class="bula">
+<div class="card g"><h4>ONNX <span>.onnx</span></h4><dl>
+<dt>O que é</dt><dd>Padrão aberto (Open Neural Network Exchange) que guarda grafo + pesos. Lido pelo ONNX Runtime em Windows, Linux, Mac, celular e navegador.</dd>
+<dt>Indicado para</dt><dd>Modelos de voz, visão e áudio que precisam rodar fora do Python ou do PyTorch. É o formato do Piper.</dd>
+<dt>Roda no seu PC?</dt><dd>Sim, na CPU.</dd>
+<dt>Atenção</dt><dd>Versões recentes do exportador podem separar os pesos num arquivo <code>.onnx.data</code>. Mantenha os dois juntos na mesma pasta.</dd>
+<dt>Exemplos</dt><dd><a href="https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/pt/pt_BR/faber/medium">pt_BR-faber-medium.onnx</a>, <a href="https://huggingface.co/onnx-community">onnx-community</a></dd></dl></div>
+
+<div class="card g"><h4>GGUF <span>.gguf</span></h4><dl>
+<dt>O que é</dt><dd>Formato do projeto llama.cpp. Guarda tensores <b>e</b> metadados padronizados (arquitetura, tokenizador, tipo de quantização). Feito para carregar rápido.</dd>
+<dt>Indicado para</dt><dd>LLMs de chat rodando localmente: llama.cpp, Ollama, LM Studio, GPT4All.</dd>
+<dt>Roda no seu PC?</dt><dd>Sim, na CPU, principalmente nas versões quantizadas (ex.: <code>Q4_K_M</code>). Quantização é a próxima página.</dd>
+<dt>Exemplos</dt><dd><a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF">Qwen2.5-0.5B-Instruct-GGUF</a>; o Hub mostra metadados e tensores de cada .gguf num visualizador.</dd></dl></div>
+
+<div class="card"><h4>CTranslate2 <span>pasta com model.bin</span></h4><dl>
+<dt>O que é</dt><dd>Motor rápido para Transformers (Whisper, tradutores, alguns LLMs). Converte o modelo para uma pasta com <code>model.bin</code> + <code>config.json</code>, com opção de int8.</dd>
+<dt>Indicado para</dt><dd>Transcrever áudio (STT) com o <code>faster-whisper</code> na CPU ou GPU.</dd>
+<dt>Roda no seu PC?</dt><dd>Sim, na CPU.</dd>
+<dt>Atenção</dt><dd>Esse <code>model.bin</code> não é pickle do PyTorch. Mesma extensão, outro formato.</dd>
+<dt>Exemplo</dt><dd><a href="https://huggingface.co/Systran/faster-whisper-small">Systran/faster-whisper-small</a></dd></dl></div>
+
+<div class="card"><h4>OpenVINO <span>.xml + .bin</span></h4><dl>
+<dt>O que é</dt><dd>Kit da Intel. O formato "IR" tem dois arquivos: <code>.xml</code> (o grafo) e <code>.bin</code> (os pesos).</dd>
+<dt>Indicado para</dt><dd>Acelerar em CPU, GPU integrada e NPU da Intel (e funciona em outras CPUs x86).</dd>
+<dt>Roda no seu PC?</dt><dd>Sim, na CPU. Está na variação do projeto prático.</dd>
+<dt>Atenção</dt><dd>Ao salvar, os pesos vão para FP16 por padrão (arquivo pela metade). Testamos: muda um pouco o resultado.</dd>
+<dt>Exemplos</dt><dd><a href="https://huggingface.co/OpenVINO">organização OpenVINO no HF</a></dd></dl></div>
+
+<div class="card"><h4>TensorRT <span>.engine / .plan</span></h4><dl>
+<dt>O que é</dt><dd>Otimizador da NVIDIA. Pega um ONNX e "compila" um motor sob medida para uma GPU.</dd>
+<dt>Indicado para</dt><dd>Servidores com GPU NVIDIA que precisam da menor latência possível.</dd>
+<dt>Roda no seu PC?</dt><dd>Não (sem GPU NVIDIA). Daria para experimentar no Colab com a T4.</dd>
+<dt>Atenção</dt><dd>Por padrão o motor só funciona no mesmo tipo de GPU e na mesma versão do TensorRT em que foi gerado. Por isso quase não se baixa .engine pronto: cada um gera o seu.</dd></dl></div>
+
+<div class="card"><h4>Core ML <span>.mlpackage</span></h4><dl>
+<dt>O que é</dt><dd>Formato da Apple, convertido com a biblioteca <code>coremltools</code>.</dd>
+<dt>Indicado para</dt><dd>Apps de iPhone, iPad e Mac, usando o Neural Engine.</dd>
+<dt>Roda no seu PC?</dt><dd>Não para rodar (as previsões são em aparelhos Apple).</dd>
+<dt>Exemplos</dt><dd><a href="https://huggingface.co/apple">organização apple no HF</a></dd></dl></div>
+
+<div class="card"><h4>LiteRT <span>.tflite</span></h4><dl>
+<dt>O que é</dt><dd>O antigo TensorFlow Lite, renomeado pelo Google em 2024. A extensão continua <code>.tflite</code>.</dd>
+<dt>Indicado para</dt><dd>Android, microcontroladores e aparelhos pequenos (edge).</dd>
+<dt>Roda no seu PC?</dt><dd>Dá para testar, mas o foco é celular.</dd>
+<dt>Exemplo</dt><dd>O <a href="https://huggingface.co/openai-community/gpt2/tree/main">gpt2</a> tem <code>64-8bits.tflite</code> (125 MB) e <code>64.tflite</code> (496 MB).</dd></dl></div>
+</div>
+
+<h3>Qual escolher? Pense no lugar onde vai rodar</h3>
+<table class="stack">
+<thead><tr><th>Onde vai rodar</th><th>Formato mais comum</th><th>Motor (runtime)</th></tr></thead>
+<tbody>
+<tr><td>Seu PC Windows, CPU, voz/visão/áudio</td><td>ONNX ou OpenVINO</td><td>ONNX Runtime, OpenVINO</td></tr>
+<tr><td>Seu PC, LLM de chat</td><td>GGUF</td><td>llama.cpp, Ollama, LM Studio</td></tr>
+<tr><td>Seu PC, transcrição (Whisper)</td><td>CTranslate2</td><td>faster-whisper</td></tr>
+<tr><td>Ainda treinando ou fazendo fine-tuning</td><td>.ckpt/.pt + .safetensors</td><td>PyTorch (no Colab)</td></tr>
+<tr><td>Servidor com GPU NVIDIA</td><td>TensorRT (ou ONNX com GPU)</td><td>TensorRT, ONNX Runtime CUDA</td></tr>
+<tr><td>App de iPhone / Android</td><td>Core ML / LiteRT</td><td>Core ML / LiteRT</td></tr>
+</tbody></table>
+
+<div class="code"><div class="lbl">Converter um Whisper para CTranslate2 em int8 (comando do faster-whisper)</div><pre><code data-src="s3"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s3">pip install ctranslate2 transformers[torch]
+ct2-transformers-converter --model openai/whisper-small --output_dir whisper-small-ct2 --quantization int8</script>
+
+<div class="quiz">
+<h3>Teste de fixação 3</h3>
+<ol>
+<li>Você quer rodar um LLM de chat no seu PC sem GPU, pelo Ollama. Qual formato procurar no Hugging Face?
+<ul><li>a) TensorRT</li><li>b) GGUF</li><li>c) Core ML</li><li>d) .ckpt</li></ul>
+<details><summary>Ver resposta</summary><div><b>b.</b> GGUF é o formato do llama.cpp, que o Ollama usa por baixo, e tem versões quantizadas que cabem na RAM.</div></details></li>
+<li>Por que é raro encontrar arquivos <code>.engine</code> do TensorRT prontos para baixar?
+<details><summary>Ver resposta</summary><div>Porque, por padrão, o motor fica preso ao tipo de GPU e à versão do TensorRT em que foi gerado. Cada pessoa gera o seu a partir de um ONNX.</div></details></li>
+<li>Uma pasta tem <code>modelo.xml</code> e <code>modelo.bin</code>. Que formato é, e o <code>.bin</code> é perigoso como pickle?
+<details><summary>Ver resposta</summary><div>É OpenVINO IR: o <code>.xml</code> é o grafo e o <code>.bin</code> são os pesos crus. Não é pickle. A extensão <code>.bin</code> só quer dizer "binário"; olhe sempre o contexto (OpenVINO, CTranslate2 ou PyTorch).</div></details></li>
+<li>Qual a diferença principal entre GGUF e safetensors, segundo a documentação do Hugging Face?
+<details><summary>Ver resposta</summary><div>O safetensors guarda só tensores. O GGUF guarda tensores e um conjunto padronizado de metadados (arquitetura, tokenizador, quantização), então um arquivo só basta para o llama.cpp rodar o modelo.</div></details></li>
+<li>Aberta: o seu app de voz precisa rodar no Windows (CPU) e, no futuro, num Android. Qual formato você escolheria primeiro e por quê?
+<details><summary>Ver resposta</summary><div>Uma boa resposta: ONNX. Roda no Windows pelo ONNX Runtime e o ONNX Runtime também tem versão para Android. Se depois precisar de mais velocidade no celular, dá para avaliar LiteRT. Não há uma única resposta certa; o importante é escolher pelo lugar onde roda.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 4 ===================== -->
+<section class="band alt" id="piper"><div class="wrap">
+<h2>4. O caminho do seu Piper, formato por formato</h2>
+<p class="txt">Seu projeto de voz já passou por quase todos os conceitos desta página. Veja onde cada um apareceu:</p>
+<table class="stack">
+<thead><tr><th>Etapa</th><th>Arquivo</th><th>Formato</th><th>O que ele guarda</th></tr></thead>
+<tbody>
+<tr><td>1. Ponto de partida</td><td><code>pt_BR-faber-medium</code> (checkpoint)</td><td>.ckpt (PyTorch Lightning, pickle)</td><td>Pesos do gerador e do discriminador (é um modelo VITS, com parte GAN) + otimizadores + época</td></tr>
+<tr><td>2. Seu treino no Colab</td><td>novos <code>.ckpt</code> a cada salvamento</td><td>.ckpt</td><td>Seu progresso. Era o que permitia continuar se o Colab caísse</td></tr>
+<tr><td>3. Exportação</td><td><code>sua_voz.onnx</code></td><td>ONNX</td><td>Só o necessário para falar: o gerador e seu grafo. Discriminador e otimizador ficam de fora</td></tr>
+<tr><td>4. Configuração</td><td><code>sua_voz.onnx.json</code></td><td>JSON</td><td>Taxa de amostragem, voz do espeak, mapa de fonemas e escalas padrão (<code>noise_scale</code>, <code>length_scale</code>, <code>noise_w</code>)</td></tr>
+<tr><td>5. Uso</td><td>Piper + ONNX Runtime</td><td>-</td><td>Roda no seu PC, na CPU, sem PyTorch</td></tr>
+</tbody></table>
+<div class="note"><b>Por que o ONNX ficou menor que o checkpoint?</b> Na hora de falar só o gerador trabalha. O discriminador (o "juiz" do treino) e o estado dos otimizadores só servem para treinar, então a exportação deixa os dois de fora. Para comparação, a voz oficial <code>pt_BR-faber-medium.onnx</code> tem 63,2 MB no Hugging Face.</div>
+<div class="note warn"><b>Guarde os dois tipos de arquivo:</b> o <code>.ckpt</code> é o que permite treinar mais tarde (mais frases, outra taxa de aprendizado). Do <code>.onnx</code> não dá para voltar ao treino. E, como é a sua voz, não publique nenhum dos dois sem pensar nisso (página 10, Ética).</div>
+<div class="quiz">
+<h3>Teste de fixação 4</h3>
+<ol>
+<li>Se você apagar o <code>.onnx.json</code> e manter só o <code>.onnx</code>, o Piper funciona normalmente?
+<details><summary>Ver resposta</summary><div>Não. O Piper precisa do JSON para saber como transformar texto em fonemas e IDs (voz do espeak, mapa de fonemas) e qual a taxa de amostragem do áudio. O ONNX só sabe fazer as contas.</div></details></li>
+<li>Você quer gravar mais 100 frases e treinar mais. Parte do <code>.onnx</code> ou do <code>.ckpt</code>?
+<details><summary>Ver resposta</summary><div>Do <code>.ckpt</code>. O ONNX é um formato de "entrega": não tem o discriminador nem o otimizador, que o treino precisa.</div></details></li>
+<li>Por que o Piper roda no seu PC sem precisar instalar o PyTorch?
+<details><summary>Ver resposta</summary><div>Porque o arquivo ONNX já tem o grafo e os pesos, e quem executa é o ONNX Runtime, um motor bem mais leve.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== PROJETO ===================== -->
+<section class="band proj" id="projeto"><div class="wrap">
+<h2>Projeto prático: um modelo, quatro formatos</h2>
+<p class="txt"><b>Objetivo:</b> treinar uma rede pequena, salvar como <code>.ckpt</code>, <code>.pt</code>, <code>.safetensors</code> e <code>.onnx</code>, comparar tamanhos, abrir o cabeçalho do safetensors, provar que todos dão a mesma resposta, medir a velocidade do ONNX Runtime e ver ao vivo por que pickle de estranhos é perigoso.</p>
+<div class="meta">
+<div><b>Tempo</b>uns 30 minutos (a maior parte é instalação)</div>
+<div><b>Onde roda</b>seu PC Windows, só CPU</div>
+<div><b>Custo</b>grátis</div>
+<div><b>Downloads</b>pacotes do PyPI; o <code>torch</code> é o maior (centenas de MB, varia com a versão)</div>
+</div>
+
+<h3>Pré-requisitos e instalação</h3>
+<p>Python 3.10 ou mais novo. Abra o PowerShell numa pasta vazia, por exemplo <code>C:\estudos\formatos</code>:</p>
+<div class="code"><pre><code data-src="s4"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s4">python -m venv .venv
+.venv\Scripts\activate
+pip install torch safetensors onnx onnxscript onnxruntime numpy</script>
+<p class="small" style="color:inherit">No Windows, o <code>torch</code> do PyPI já é a versão para CPU. O <code>onnxscript</code> é exigido pelo exportador novo de ONNX do PyTorch.</p>
+
+<h3>Passo 1: crie <code>formatos.py</code> e rode</h3>
+<div class="code"><div class="lbl">formatos.py</div><pre><code data-src="s5"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s5"># formatos.py — Projeto prático: um mesmo modelo em 4 formatos
+import json, os, struct, time
+import numpy as np
+import torch
+import torch.nn as nn
+from safetensors.torch import save_file, load_file
+
+torch.manual_seed(42)
+os.makedirs("saida", exist_ok=True)
+
+# 1) Arquitetura (o "molde")
+class MiniRede(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.camadas = nn.Sequential(
+            nn.Linear(20, 256), nn.ReLU(),
+            nn.Linear(256, 256), nn.ReLU(),
+            nn.Linear(256, 2),
+        )
+    def forward(self, x):
+        return self.camadas(x)
+
+# 2) Treino rápido em dados sintéticos (classe = soma das 5 primeiras colunas > 0)
+X = torch.randn(4000, 20)
+y = (X[:, :5].sum(dim=1) > 0).long()
+modelo = MiniRede()
+otim = torch.optim.Adam(modelo.parameters(), lr=1e-3)
+for epoca in range(15):
+    otim.zero_grad()
+    perda = nn.functional.cross_entropy(modelo(X), y)
+    perda.backward()
+    otim.step()
+modelo.eval()
+acc = (modelo(X).argmax(1) == y).float().mean().item()
+print(f"Treino ok. Perda final {perda.item():.3f} | acurácia {acc:.1%}")
+
+# 3) Salvar em 3 formatos "de treino"
+torch.save({"model": modelo.state_dict(), "optim": otim.state_dict(), "epoca": 15},
+           "saida/checkpoint.ckpt")                         # checkpoint completo (pickle)
+torch.save(modelo.state_dict(), "saida/pesos.pt")          # só os pesos (pickle)
+save_file(modelo.state_dict(), "saida/pesos.safetensors")  # só os pesos (seguro)
+
+# 4) Exportar para ONNX (formato de "entrega")
+exemplo = torch.randn(1, 20)
+torch.onnx.export(modelo, (exemplo,), "saida/modelo.onnx", dynamo=True,
+                  input_names=["entrada"], output_names=["saida"])
+
+# 5) Comparar tamanhos
+print("\nArquivo                     Tamanho")
+for nome in sorted(os.listdir("saida")):
+    kb = os.path.getsize(f"saida/{nome}") / 1024
+    print(f"{nome:<27} {kb:8.1f} KB")
+
+# 6) Espiar o cabeçalho do safetensors (8 bytes de tamanho + JSON)
+with open("saida/pesos.safetensors", "rb") as f:
+    n = struct.unpack("<Q", f.read(8))[0]
+    cabecalho = json.loads(f.read(n))
+print("\nCabeçalho safetensors (1ª entrada):")
+primeira = next(k for k in cabecalho if k != "__metadata__")
+print(" ", primeira, cabecalho[primeira])
+
+# 7) Recarregar e conferir que todos dão o mesmo resultado
+teste = torch.randn(8, 20)
+with torch.no_grad():
+    ref = modelo(teste).numpy()
+
+m_pt = MiniRede(); m_pt.load_state_dict(torch.load("saida/pesos.pt", weights_only=True)); m_pt.eval()
+m_st = MiniRede(); m_st.load_state_dict(load_file("saida/pesos.safetensors")); m_st.eval()
+import onnxruntime as ort
+sessao = ort.InferenceSession("saida/modelo.onnx", providers=["CPUExecutionProvider"])
+with torch.no_grad():
+    out_pt = m_pt(teste).numpy()
+    out_st = m_st(teste).numpy()
+out_onnx = np.concatenate([sessao.run(None, {"entrada": teste[i:i+1].numpy()})[0] for i in range(8)])
+
+print("\nMesma saída?")
+print("  .pt          :", np.allclose(ref, out_pt, atol=1e-5))
+print("  .safetensors :", np.allclose(ref, out_st, atol=1e-5))
+print("  .onnx        :", np.allclose(ref, out_onnx, atol=1e-4))
+
+# 8) Velocidade (1000 previsões de 1 exemplo cada)
+x1 = exemplo.numpy()
+t = time.perf_counter()
+with torch.no_grad():
+    for _ in range(1000): modelo(exemplo)
+t_pt = time.perf_counter() - t
+t = time.perf_counter()
+for _ in range(1000): sessao.run(None, {"entrada": x1})
+t_onnx = time.perf_counter() - t
+print(f"\n1000 previsões  PyTorch: {t_pt*1000:.0f} ms | ONNX Runtime: {t_onnx*1000:.0f} ms")</script>
+<div class="code"><pre><code data-src="s5b"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s5b">python formatos.py</script>
+
+<h3>Passo 2: crie <code>pickle_perigo.py</code> (demonstração inofensiva)</h3>
+<div class="code"><div class="lbl">pickle_perigo.py</div><pre><code data-src="s6"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s6"># pickle_perigo.py — por que pickle de estranhos é perigoso (demo INOFENSIVA)
+import torch
+
+class Surpresa:
+    # __reduce__ diz ao pickle "para recriar este objeto, chame esta função"
+    def __reduce__(self):
+        return (print, ("!!! Código executado só por carregar o arquivo !!!",))
+
+torch.save({"pesos": torch.zeros(3), "extra": Surpresa()}, "saida/suspeito.pt")
+
+print("1) Carregando com weights_only=True (padrão desde o PyTorch 2.6):")
+try:
+    torch.load("saida/suspeito.pt", weights_only=True)
+except Exception as e:
+    print("   Bloqueado ->", type(e).__name__)
+
+print("2) Carregando com weights_only=False (modo antigo, confia em tudo):")
+torch.load("saida/suspeito.pt", weights_only=False)
+print("   Viu a frase acima? Ali poderia estar qualquer comando.")</script>
+
+<h3>Como saber se deu certo</h3>
+<p>Saída de um teste nosso (Linux, CPU, PyTorch 2.15). Os tamanhos devem bater; os tempos e a acurácia variam um pouco de máquina para máquina:</p>
+<div class="code"><pre><code data-src="s7"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s7">Treino ok. Perda final 0.226 | acurácia 96.0%
+(mensagens do exportador [torch.onnx] ... ✅)
+
+Arquivo                     Tamanho
+checkpoint.ckpt                847.8 KB
+modelo.onnx                      7.7 KB
+modelo.onnx.data               280.0 KB
+pesos.pt                       282.7 KB
+pesos.safetensors              280.5 KB
+
+Cabeçalho safetensors (1ª entrada):
+  camadas.0.bias {'dtype': 'F32', 'shape': [256], 'data_offsets': [0, 1024]}
+
+Mesma saída?
+  .pt          : True
+  .safetensors : True
+  .onnx        : True
+
+1000 previsões  PyTorch: 51 ms | ONNX Runtime: 9 ms
+
+1) Carregando com weights_only=True (padrão desde o PyTorch 2.6):
+   Bloqueado -> UnpicklingError
+2) Carregando com weights_only=False (modo antigo, confia em tudo):
+!!! Código executado só por carregar o arquivo !!!
+   Viu a frase acima? Ali poderia estar qualquer comando.</script>
+<p><b>O que observar:</b> o checkpoint é cerca de 3 vezes maior (estado do Adam); <code>.pt</code> e <code>.safetensors</code> têm quase o mesmo tamanho (mesmos números, envelopes diferentes); o ONNX separou o grafo (7,7 KB) dos pesos (<code>.onnx.data</code>); todos respondem igual; e o ONNX Runtime foi mais rápido para previsões pequenas.</p>
+
+<h3>Se der erro</h3>
+<table class="stack">
+<thead><tr><th>Mensagem</th><th>Causa provável</th><th>Solução</th></tr></thead>
+<tbody>
+<tr><td><code>ModuleNotFoundError: onnxscript</code></td><td>Faltou o pacote do exportador novo</td><td><code>pip install onnxscript</code></td></tr>
+<tr><td><code>.venv\Scripts\activate</code> bloqueado no PowerShell</td><td>Política de execução de scripts do Windows</td><td>Rode <code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code> uma vez, ou use o Prompt de Comando com <code>.venv\Scripts\activate.bat</code></td></tr>
+<tr><td><code>InvalidArgument</code> no ONNX Runtime</td><td>Entrada com tipo ou forma errados</td><td>A entrada precisa ser <code>float32</code> e forma <code>(1, 20)</code>. Use <code>.astype(np.float32)</code></td></tr>
+<tr><td>Não aparece <code>modelo.onnx.data</code></td><td>Sua versão do PyTorch salvou tudo num arquivo só</td><td>Normal. Some o tamanho do <code>.onnx</code> em vez dos dois</td></tr>
+<tr><td><code>.onnx</code> = <code>False</code></td><td>Diferenças minúsculas de arredondamento</td><td>Imprima <code>np.abs(ref - out_onnx).max()</code>. Algo como 0,00001 é normal</td></tr>
+</tbody></table>
+
+<h3>Variação A: ONNX → OpenVINO (CPU, grátis)</h3>
+<p><code>pip install openvino</code> e crie <code>variacao_openvino.py</code>:</p>
+<div class="code"><pre><code data-src="s8"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s8"># variacao_openvino.py — ONNX -> OpenVINO IR (.xml + .bin)
+import os, numpy as np, openvino as ov, onnxruntime as ort
+
+m = ov.convert_model("saida/modelo.onnx")
+ov.save_model(m, "saida/ov_fp16.xml")                          # padrão: pesos em FP16
+ov.save_model(m, "saida/ov_fp32.xml", compress_to_fp16=False)  # pesos em FP32
+
+x = np.random.randn(1, 20).astype(np.float32)
+ref = ort.InferenceSession("saida/modelo.onnx").run(None, {"entrada": x})[0]
+core = ov.Core()
+for nome in ["ov_fp32", "ov_fp16"]:
+    saida = core.compile_model(f"saida/{nome}.xml", "CPU", {"INFERENCE_PRECISION_HINT": "f32"})(x)[0]
+    kb = os.path.getsize(f"saida/{nome}.bin") / 1024
+    print(f"{nome}: .bin {kb:6.1f} KB | maior diferença p/ ONNX: {np.abs(saida - ref).max():.6f}")</script>
+<p>No nosso teste: <code>ov_fp32</code> com .bin de 280 KB e diferença 0,000000; <code>ov_fp16</code> com 140 KB e diferença 0,000140. <b>Metade do tamanho, quase o mesmo resultado.</b> Isso é uma prévia da página 3 (Quantização). Detalhe que pegamos testando: sem o <code>INFERENCE_PRECISION_HINT</code>, CPUs que suportam bf16 calculam em precisão menor por padrão e a diferença sobe.</p>
+
+<h3>Variação B: abrir a voz faber do Piper (CPU, grátis)</h3>
+<p>Baixa <b>pt_BR-faber-medium</b> do repositório <a href="https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/pt/pt_BR/faber/medium">rhasspy/piper-voices</a> no Hugging Face: <code>.onnx</code> de 63,2 MB + <code>.onnx.json</code> de 4,86 kB.</p>
+<div class="code"><pre><code data-src="s9"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s9">pip install piper-tts
+python -m piper.download_voices pt_BR-faber-medium
+python -m piper -m pt_BR-faber-medium -f teste.wav -- "Olá, este áudio veio de um arquivo ONNX."</script>
+<div class="code"><div class="lbl">espiar_piper.py — o que tem dentro do .onnx e do .json</div><pre><code data-src="s10"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s10">import json, onnxruntime as ort
+s = ort.InferenceSession("pt_BR-faber-medium.onnx", providers=["CPUExecutionProvider"])
+for i in s.get_inputs():  print("entrada:", i.name, i.shape, i.type)
+for o in s.get_outputs(): print("saída  :", o.name, o.shape, o.type)
+cfg = json.load(open("pt_BR-faber-medium.onnx.json", encoding="utf-8"))
+print("taxa de amostragem:", cfg["audio"]["sample_rate"])
+print("voz espeak:", cfg["espeak"]["voice"])
+print("escalas padrão:", cfg["inference"])</script>
+<p>Rode também com o <code>.onnx</code> da <b>sua</b> voz e compare as entradas, a taxa de amostragem e as escalas. <span class="small" style="color:inherit">Esta variação não foi executada por nós (nosso ambiente de teste não acessa o Hugging Face). Os comandos seguem o <code>piper-tts</code> 1.9; se algo mudar, veja o README do Piper.</span></p>
+</div></section>
+
+<!-- ===================== RESUMO ===================== -->
+<section class="band end" id="resumo"><div class="wrap">
+<h2>Resumo em 5 linhas</h2>
+<ol class="txt">
+<li>Checkpoint (<code>.ckpt/.pt</code>) é para continuar treinando: pesos + otimizador + época, e por isso é bem maior.</li>
+<li><code>torch.save</code> e <code>.bin</code> antigos usam pickle, que pode executar código; use <code>weights_only=True</code> e só confie em fontes conhecidas.</li>
+<li>safetensors guarda só tensores (cabeçalho JSON + bytes): seguro, rápido e hoje o padrão no Hugging Face.</li>
+<li>Formatos exportados guardam grafo + pesos e rodam sem o seu código: escolha pelo lugar (ONNX/OpenVINO na CPU, GGUF para LLMs, CTranslate2 para Whisper, TensorRT na GPU NVIDIA, Core ML e LiteRT no celular).</li>
+<li>No Piper: o <code>.ckpt</code> é para treinar, o <code>.onnx</code> + <code>.onnx.json</code> é para falar; guarde os dois.</li>
+</ol>
+<p><b>Próximo assunto sugerido:</b> página 3, <b>Quantização</b> (fp32, fp16, int8, 4 bits e os níveis do GGUF). Você já viu uma prévia na Variação A.</p>
+</div></section>
+
+<!-- ===================== FONTES ===================== -->
+<section class="band" id="fontes"><div class="wrap">
+<h2>Fontes</h2>
+<p class="small">Consultadas em dezembro de 2026. Versões de bibliotecas mudam rápido: se um comando falhar, confira a documentação oficial.</p>
+<ul class="src">
+<li><a href="https://docs.pytorch.org/docs/main/notes/serialization.html">PyTorch: Serialization semantics</a> (torch.save, state_dict, weights_only padrão desde 2.6)</li>
+<li><a href="https://docs.pytorch.org/docs/2.9/onnx.html">PyTorch: exportador ONNX baseado em torch.export</a></li>
+<li><a href="https://huggingface.co/docs/safetensors/index">Hugging Face: documentação do safetensors</a></li>
+<li><a href="https://huggingface.co/blog/safetensors-security-audit">Hugging Face: auditoria de segurança do safetensors</a></li>
+<li><a href="https://huggingface.co/docs/hub/security-pickle">Hugging Face Hub: Pickle Scanning</a></li>
+<li><a href="https://huggingface.co/docs/hub/en/gguf">Hugging Face Hub: GGUF</a></li>
+<li><a href="https://onnxruntime.ai/docs/">ONNX Runtime: documentação</a></li>
+<li><a href="https://github.com/SYSTRAN/faster-whisper">faster-whisper (CTranslate2)</a> e <a href="https://opennmt.net/CTranslate2/">documentação do CTranslate2</a></li>
+<li><a href="https://docs.nvidia.com/deeplearning/tensorrt/11.4.1/inference-library/engine-compatibility.html">NVIDIA TensorRT: Engine Compatibility</a></li>
+<li><a href="https://apple.github.io/coremltools/docs-guides/source/overview-coremltools.html">Apple: Core ML Tools</a></li>
+<li><a href="https://developers.googleblog.com/en/tensorflow-lite-is-now-litert/">Google: TensorFlow Lite is now LiteRT</a></li>
+<li><a href="https://docs.openvino.ai/2026/openvino-workflow/model-preparation/convert-model-to-ir.html">OpenVINO: Convert to OpenVINO IR</a></li>
+<li><a href="https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/pt/pt_BR/faber/medium">rhasspy/piper-voices: pt_BR-faber-medium</a> e <a href="https://huggingface.co/openai-community/gpt2/tree/main">openai-community/gpt2 (vários formatos)</a></li>
+</ul>
+</div></section>
+
+<script>
+{
+  for (const c of document.querySelectorAll('code[data-src]')) {
+    const s = document.getElementById(c.dataset.src);
+    if (s) c.textContent = s.textContent.replace(/^\n/, '');
+  }
+  for (const b of document.querySelectorAll('.code button')) {
+    b.addEventListener('click', async () => {
+      const t = b.parentElement.querySelector('code').textContent;
+      try { await navigator.clipboard.writeText(t); b.textContent = 'Copiado'; }
+      catch (e) { b.textContent = 'Selecione e copie'; }
+      setTimeout(() => { b.textContent = 'Copiar'; }, 1800);
+    });
+  }
+}
+</script>
+</body>
+</html>

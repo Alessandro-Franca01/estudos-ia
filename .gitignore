@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+saida/
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.onnx.data
+*.safetensors
+*.gguf
+*.wav
+*.mp3
+*.bin
+*.xml
+!docs/**

@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arquiteturas de LLM: o Transformer por dentro</title>
+<meta name="claude:search" content="Página de estudo em português sobre a arquitetura dos LLMs: o caminho de um token pelo Transformer, embedding, atenção (Q, K, V), máscara causal, várias cabeças, GQA, RoPE, MLP SwiGLU, RMSNorm, conexão residual, KV cache e as famílias de arquitetura (decoder-only, encoder-only como BERT, encoder-decoder como T5 e Whisper, Mixture of Experts e Mamba). Tem testes de fixação com respostas escondidas e um projeto prático em Python que abre o Qwen2.5 0.5B, refaz a atenção na mão e mede o KV cache na CPU.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/estilo.css?v=20261217">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<style>
+/* navegação desta página (fica aqui para não mexer no estilo.css) */
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+html{scroll-padding-top:0}                        /* quem compensa a barra agora é o scroll-margin abaixo */
+@media(min-width:900px){section[id]{scroll-margin-top:72px}}  /* altura da barra de seções fixa */
+#topo:focus{outline:none}
+.path .stage b a{color:var(--ink);text-decoration-thickness:2px}
+.path .stage b a:hover{color:var(--em)}
+.ir-topo{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:6;min-height:44px;padding:8px 16px;border-radius:22px;border:2px solid var(--bg);background:var(--ink);color:var(--bg);font:600 15px "Schibsted Grotesk",system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.ir-topo[hidden]{display:none}
+.ir-topo:hover{background:var(--em);color:var(--emInk)}
+.ir-topo:focus-visible{outline:3px solid var(--em);outline-offset:3px;box-shadow:0 0 0 8px var(--bg)}
+</style>
+</head>
+<body>
+
+<header class="band hero" id="topo" tabindex="-1">
+<div class="wrap grid">
+  <div>
+    <span class="tag">Trilha de estudos · Página 5 de 10</span>
+    <h1>Arquiteturas: o Transformer por dentro</h1>
+    <p>Na página 1 o modelo era uma caixa que recebe tokens e devolve probabilidades. Agora abrimos a caixa: <b>atenção</b>, <b>MLP</b>, <b>RoPE</b>, <b>KV cache</b> e as famílias de arquitetura (GPT, BERT, T5, MoE). E você refaz a atenção do Qwen na mão, número por número.</p>
+    <p class="small" style="color:inherit;opacity:.85">Tempo de leitura: uns 40 minutos. Projeto prático: uns 15 minutos na CPU do seu Windows, sem download novo.</p>
+  </div>
+  <div class="path" aria-label="O caminho de um token pelo Qwen2.5 0.5B">
+    <div class="stage"><b><a href="#caminho">1. Entrada</a></b>
+      <div class="box">Token → vetor<small>embedding: 896 números por token (28% dos parâmetros)</small></div>
+    </div>
+    <div class="stage"><b><a href="#atencao">2. 24 camadas</a></b>
+      <div class="box p">Atenção<small>os tokens trocam informação (9%)</small></div>
+      <div class="box">MLP<small>cada token "pensa" sozinho (63%)</small></div>
+    </div>
+    <div class="stage"><b><a href="#familias">3. Saída</a></b>
+      <div class="box e">151.936 notas<small>uma por token do vocabulário → softmax → próximo token</small></div>
+      <div class="arrow">repete para cada token gerado</div>
+    </div>
+  </div>
+</div>
+</header>
+
+<nav aria-label="Seções"><div class="scroll">
+<a href="#caminho">1. O caminho do token</a><a href="#atencao">2. Atenção</a><a href="#mlp">3. MLP e resíduo</a><a href="#familias">4. Famílias</a><a href="#projeto">Projeto prático</a><a href="#resumo">Resumo</a><a href="#fontes">Fontes</a><a href="../index.html">← Trilha</a>
+</div></nav>
+
+<!-- ===================== 1 ===================== -->
+<section class="band" id="caminho"><div class="wrap">
+<h2>1. O caminho de um token</h2>
+<div class="txt">
+<p>Quase todo LLM de hoje é um <b>Transformer decoder-only</b>, a arquitetura do artigo "Attention Is All You Need" (2017), simplificada. O Qwen, o Llama, o Mistral e o GPT seguem a mesma receita:</p>
+<ol>
+<li><b>Embedding:</b> cada ID de token (página 1) vira uma linha de uma tabela: um vetor de 896 números no Qwen 0.5B.</li>
+<li><b>24 camadas iguais</b> (com pesos diferentes), cada uma com dois blocos:
+  <ul><li><b>Atenção:</b> cada token olha para os tokens anteriores e puxa informação deles ("ele" descobre que se refere a "gato").</li>
+  <li><b>MLP:</b> cada token passa sozinho por uma rede de duas camadas, onde fica boa parte do "conhecimento".</li></ul></li>
+<li><b>Saída:</b> o vetor do último token é comparado com a tabela de tokens e vira uma nota (logit) para cada um dos 151.936 tokens. Softmax, sorteio, e o token escolhido volta para o começo (página 1).</li>
+</ol>
+</div>
+
+<div class="anat" aria-label="Uma camada do Transformer">
+  <div class="a" style="width:16%">Entrada x<small>896 números</small></div>
+  <div class="b" style="width:38%">x + Atenção(Norma(x))<small>troca entre tokens</small></div>
+  <div class="c">x + MLP(Norma(x))<small>processa cada token · sai com os mesmos 896 números</small></div>
+</div>
+
+<table class="stack">
+<thead><tr><th>Peça</th><th>No Qwen2.5 0.5B</th><th>Parâmetros</th></tr></thead>
+<tbody>
+<tr><td><b>Embedding</b> (tabela de tokens)</td><td>151.936 tokens × 896. A mesma tabela é reaproveitada na saída (<code>tie_word_embeddings</code>)</td><td>136 milhões (27,6%)</td></tr>
+<tr><td><b>Atenção</b> (q, k, v, o)</td><td>14 cabeças de Q e 2 de K/V, 64 números cada</td><td>44 milhões (8,9%)</td></tr>
+<tr><td><b>MLP</b> (gate, up, down)</td><td>896 → 4.864 → 896, em cada uma das 24 camadas</td><td>314 milhões (63,5%)</td></tr>
+<tr><td><b>Normalização</b> (RMSNorm)</td><td>2 por camada + 1 no fim</td><td>44 mil (0,01%)</td></tr>
+</tbody></table>
+
+<div class="note"><b>Por que a tabela de tokens pesa tanto aqui?</b> Num modelo pequeno com vocabulário grande, ela é uma fatia enorme. No Qwen2.5 7B a mesma tabela (com vetores de 3.584) é ~7% do total, e as camadas dominam.</div>
+
+<div class="quiz">
+<h3>Teste de fixação 1</h3>
+<ol>
+<li>Em que ordem um token passa pelas peças?
+<details><summary>Ver resposta</summary><div>Embedding → (atenção → MLP) repetido em cada uma das camadas → normalização final → camada de saída (logits) → softmax.</div></details></li>
+<li>O que a atenção faz que o MLP não faz?
+<details><summary>Ver resposta</summary><div>A atenção mistura informação <b>entre tokens</b>. O MLP processa cada token sozinho, sem olhar os outros.</div></details></li>
+<li>Onde estão a maioria dos parâmetros do Qwen 0.5B?
+<ul><li>a) Atenção</li><li>b) MLP</li><li>c) Normalização</li><li>d) Embedding</li></ul>
+<details><summary>Ver resposta</summary><div><b>b.</b> 63,5% estão nos MLPs. A atenção, que dá nome ao artigo, tem só 8,9%.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 2 ===================== -->
+<section class="band alt" id="atencao"><div class="wrap">
+<h2>2. Atenção: os tokens conversam</h2>
+<div class="txt">
+<p>Analogia de biblioteca: cada token chega com uma <b>pergunta</b> (Q, de <i>query</i>), carrega uma <b>etiqueta</b> (K, de <i>key</i>) e um <b>conteúdo</b> (V, de <i>value</i>). Os três são o vetor do token multiplicado por três matrizes aprendidas (<code>q_proj</code>, <code>k_proj</code>, <code>v_proj</code>, as mesmas em que penduramos o LoRA na página 4).</p>
+<ol>
+<li>A pergunta de um token é comparada com a etiqueta de cada token anterior: produto escalar Q·K. Quanto mais parecidos, maior a nota.</li>
+<li>As notas são divididas por √64 = 8 (para não ficarem grandes demais) e passam por softmax: viram pesos que somam 100%.</li>
+<li>O token recebe a média dos conteúdos V, pesada por esses pesos.</li>
+</ol>
+<p style="text-align:center;font-size:1.15em"><b>Atenção(Q, K, V) = softmax(Q·Kᵀ / √d) · V</b></p>
+</div>
+
+<ul class="txt">
+<li><b>Máscara causal:</b> um token não pode olhar para os que vêm depois (no treino, seria "colar" a resposta). As notas do futuro viram −∞, e o softmax as zera.</li>
+<li><b>Várias cabeças:</b> em vez de uma atenção com 896 números, são 14 cabeças de 64, cada uma livre para procurar uma coisa (concordância, o sujeito, a palavra anterior...). No projeto, a cabeça 5 da camada 5 liga "ele" a "gato" com 80% do peso.</li>
+<li><b>GQA</b> (atenção com grupos de consultas): as 14 cabeças de Q dividem só 2 cabeças de K/V, em grupos de 7. A qualidade quase não muda e o KV cache (seção 4) fica 7 vezes menor. Quase todo modelo novo usa.</li>
+<li><b>RoPE</b> (posição por rotação): a atenção sozinha não sabe a ordem dos tokens. O RoPE gira os pares de números de Q e K por um ângulo proporcional à posição. Assim, a nota Q·K passa a depender da <b>distância</b> entre os tokens.</li>
+<li><b>Attention sink:</b> em várias camadas, a maior parte da atenção vai para o 1º token, que funciona como um "lugar para estacionar" quando não há nada útil para olhar. No projeto, isso chega a 93% numa camada.</li>
+</ul>
+
+<div class="code"><div class="lbl">O coração da atenção em PyTorch (uma cabeça)</div><pre><code data-src="s1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s1">import torch
+T, d = 5, 64                                   # 5 tokens, 64 números por cabeça
+q, k, v = torch.randn(T, d), torch.randn(T, d), torch.randn(T, d)
+notas = q @ k.T / d ** 0.5                     # (5, 5): quanto cada token combina com cada outro
+futuro = torch.triu(torch.ones(T, T, dtype=torch.bool), 1)
+pesos = notas.masked_fill(futuro, float("-inf")).softmax(-1)   # cada linha soma 1; o futuro vale 0
+saida = pesos @ v                              # cada token vira uma média dos v anteriores</script>
+
+<div class="quiz">
+<h3>Teste de fixação 2</h3>
+<ol>
+<li>Para que serve a máscara causal?
+<details><summary>Ver resposta</summary><div>Para cada token só enxergar os anteriores. Assim o modelo aprende a prever o próximo token sem ver a resposta, e funciona do mesmo jeito na hora de gerar.</div></details></li>
+<li>O Qwen 0.5B tem 14 cabeças de Q e 2 de K/V. Como isso se chama e qual a vantagem?
+<details><summary>Ver resposta</summary><div>GQA (grouped-query attention). Guarda-se K e V de só 2 cabeças por camada, então o KV cache fica 7 vezes menor, com quase a mesma qualidade.</div></details></li>
+<li>Sem RoPE (ou outro jeito de marcar posição), o que a atenção não saberia?
+<details><summary>Ver resposta</summary><div>A ordem dos tokens. "O cachorro mordeu o homem" e "O homem mordeu o cachorro" teriam os mesmos tokens, e a atenção sozinha não veria diferença.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 3 ===================== -->
+<section class="band" id="mlp"><div class="wrap">
+<h2>3. MLP, normalização e a estrada residual</h2>
+<div class="txt">
+<p><b>MLP com SwiGLU.</b> Depois da atenção, cada token passa por: <code>down( silu(gate(x)) × up(x) )</code>. O vetor cresce de 896 para 4.864 números, uma "porta" (<code>gate</code> com a função SiLU) decide o que passa, e o <code>down</code> volta para 896. Estudos de interpretabilidade sugerem que é nos MLPs que ficam muitas associações de fatos ("capital da França" → "Paris").</p>
+<p><b>Conexão residual.</b> Cada bloco não substitui o vetor, ele <b>soma</b> uma correção: <code>x = x + bloco(x)</code>. Pense numa estrada (o "fluxo residual") por onde o vetor do token viaja; cada camada lê dela e escreve um ajuste. Isso deixa o gradiente passar pelas 24 camadas no treino e permite empilhar dezenas delas.</p>
+<p><b>RMSNorm.</b> Antes de cada bloco, o vetor é reescalado para um tamanho padrão (dividido pela raiz da média dos quadrados) e multiplicado por pesos aprendidos. Isso evita números que explodem ou somem ao longo das camadas.</p>
+</div>
+
+<div class="bula">
+  <div class="card g"><h4>Transformer de 2017 <span>original</span></h4><dl>
+  <dt>Posição</dt><dd>Senos e cossenos somados ao embedding</dd>
+  <dt>Normalização</dt><dd>LayerNorm depois de cada bloco</dd>
+  <dt>MLP</dt><dd>ReLU, 4 × a largura</dd>
+  <dt>Atenção</dt><dd>Cabeças completas (cada uma com K/V próprios)</dd></dl></div>
+  <div class="card"><h4>Qwen2.5, Llama 3 <span>hoje</span></h4><dl>
+  <dt>Posição</dt><dd>RoPE, dentro da atenção</dd>
+  <dt>Normalização</dt><dd>RMSNorm <b>antes</b> de cada bloco (treino mais estável)</dd>
+  <dt>MLP</dt><dd>SwiGLU (3 matrizes em vez de 2)</dd>
+  <dt>Atenção</dt><dd>GQA, para economizar KV cache</dd></dl></div>
+</div>
+
+<div class="quiz">
+<h3>Teste de fixação 3</h3>
+<ol>
+<li>O que quer dizer <code>x = x + atencao(norma(x))</code>?
+<details><summary>Ver resposta</summary><div>O resultado da atenção é <b>somado</b> ao vetor original (conexão residual), em vez de substituí-lo. Antes, o vetor é normalizado (RMSNorm).</div></details></li>
+<li>No MLP do Qwen 0.5B, para quantos números o vetor cresce, e para que serve o <code>gate</code>?
+<details><summary>Ver resposta</summary><div>De 896 para 4.864. O <code>gate</code>, passando pela SiLU, funciona como uma porta que multiplica o <code>up</code>: decide quanto de cada um dos 4.864 sinais passa adiante.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 4 ===================== -->
+<section class="band alt" id="familias"><div class="wrap">
+<h2>4. Famílias de arquitetura, KV cache e MoE</h2>
+
+<table class="stack">
+<thead><tr><th>Família</th><th>Como olha o texto</th><th>Exemplos reais</th><th>Bom para</th></tr></thead>
+<tbody>
+<tr><td><b>Decoder-only</b></td><td>Só para trás (máscara causal); gera token a token</td><td><a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct">Qwen2.5</a>, Llama, Mistral, GPT</td><td>Chat, geração de texto e código</td></tr>
+<tr><td><b>Encoder-only</b></td><td>Para os dois lados ao mesmo tempo; não gera texto</td><td><a href="https://huggingface.co/neuralmind/bert-base-portuguese-cased">BERTimbau</a> (BERT em português), <a href="https://huggingface.co/intfloat/multilingual-e5-small">e5</a></td><td>Classificar textos e fazer embeddings (o RAG da página 4)</td></tr>
+<tr><td><b>Encoder-decoder</b></td><td>Um encoder lê a entrada inteira; um decoder gera a saída olhando para ela</td><td><a href="https://huggingface.co/google-t5/t5-small">T5</a>, <a href="https://huggingface.co/openai/whisper-small">Whisper</a> (áudio → texto)</td><td>Tradução, resumo, transcrição (página 6)</td></tr>
+<tr><td><b>Mixture of Experts</b> (MoE)</td><td>Decoder-only, mas o MLP vira vários "especialistas"; um roteador escolhe poucos por token</td><td><a href="https://huggingface.co/mistralai/Mixtral-8x7B-Instruct-v0.1">Mixtral 8x7B</a>, <a href="https://huggingface.co/Qwen/Qwen3-30B-A3B">Qwen3-30B-A3B</a></td><td>Muitos parâmetros com o custo de poucos</td></tr>
+<tr><td><b>SSM</b> (Mamba) e híbridos</td><td>Troca a atenção por um "estado" de tamanho fixo que vai sendo atualizado</td><td><a href="https://huggingface.co/state-spaces/mamba-130m-hf">Mamba</a>, Jamba</td><td>Contextos muito longos com memória constante</td></tr>
+</tbody></table>
+
+<h3>KV cache: não refazer conta</h3>
+<p class="txt">Ao gerar o token 101, as etiquetas (K) e os conteúdos (V) dos 100 anteriores são os mesmos de antes. O <b>KV cache</b> guarda esses K e V e calcula só os do token novo. No projeto, isso deixou a geração 3 vezes mais rápida. O preço é memória: para cada token guarda-se K e V de cada camada. No Qwen 0.5B são 12 KB por token em bf16, ou 403 MB com o contexto cheio de 32.768 tokens. Sem GQA seriam 2,8 GB. Em modelos grandes com contexto longo, o KV cache pode pesar tanto quanto os pesos (veja a página 8, Hardware).</p>
+
+<h3>MoE: muitos parâmetros, pouca conta</h3>
+<p class="txt">No Mixtral 8x7B, cada camada tem 8 MLPs "especialistas", e um <b>roteador</b> escolhe 2 por token. O modelo tem 47 bilhões de parâmetros, mas cada token usa só ~13 bilhões: gera com velocidade de modelo de 13B e qualidade perto de um maior. O Qwen3-30B-A3B ("A3B" = 3 bilhões ativos) tem 128 especialistas e usa 8 por token. A pegadinha: <b>todos</b> os especialistas precisam estar na memória. Então um MoE é rápido, mas não é leve em RAM.</p>
+
+<div class="quiz">
+<h3>Teste de fixação 4</h3>
+<ol>
+<li>Para fazer os embeddings do RAG da página 4, que família de arquitetura costuma ser usada?
+<ul><li>a) Decoder-only</li><li>b) Encoder-only</li><li>c) MoE</li><li>d) Mamba</li></ul>
+<details><summary>Ver resposta</summary><div><b>b.</b> Modelos encoder-only, como BERT e e5, leem o texto para os dois lados e resumem tudo num vetor.</div></details></li>
+<li>O que o KV cache guarda, e por que acelera a geração?
+<details><summary>Ver resposta</summary><div>Os K e V de todos os tokens já processados, em cada camada. Assim, a cada token novo só se calcula o que é dele, em vez de refazer a sequência inteira.</div></details></li>
+<li>Um MoE de 30B com 3B ativos cabe num PC com 8 GB de RAM em 4 bits?
+<details><summary>Ver resposta</summary><div>Não. Os 30B precisam estar na memória: em 4 bits, ~15 a 17 GB. O "3B ativos" deixa a geração rápida, não o arquivo pequeno.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== PROJETO ===================== -->
+<section class="band proj" id="projeto"><div class="wrap">
+<h2>Projeto prático: abrir o Qwen e refazer a atenção</h2>
+<p class="txt"><b>Objetivo:</b> (1) ver as peças do Qwen2.5 0.5B e onde estão os parâmetros; (2) refazer a atenção da camada 0 com as próprias mãos (projeções, RoPE, GQA, máscara, softmax) e conferir que dá o mesmo número do modelo; (3) medir o ganho e o custo do KV cache.</p>
+<div class="meta">
+<div><b>Tempo</b>uns 15 minutos</div>
+<div><b>Onde roda</b>seu PC Windows, só CPU</div>
+<div><b>Custo</b>grátis</div>
+<div><b>Downloads</b>nenhum novo: usa o <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct">Qwen2.5-0.5B-Instruct</a> (988 MB) da página 1</div>
+<div><b>RAM</b>~3 GB</div>
+</div>
+
+<h3>Pré-requisitos e instalação</h3>
+<p>Python 3.10 ou mais novo. Numa pasta vazia, por exemplo <code>C:\estudos\arquiteturas</code>:</p>
+<div class="code"><pre><code data-src="p0"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p0">python -m venv .venv
+.venv\Scripts\activate
+pip install torch safetensors transformers</script>
+
+<h3>Passo 1: <code>anatomia.py</code></h3>
+<div class="code"><div class="lbl">anatomia.py</div><pre><code data-src="p1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p1"># anatomia.py — Passo 1: abrir o Qwen2.5 0.5B e contar onde estão os parâmetros
+# Usa o modelo da página 1 (se não tiver, baixa 988 MB). RAM: ~3 GB.
+from collections import Counter
+import torch
+from transformers import AutoModelForCausalLM
+
+modelo = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B-Instruct", dtype=torch.float32)
+c = modelo.config
+print(f"Camadas: {c.num_hidden_layers} | largura (hidden): {c.hidden_size} | MLP: {c.intermediate_size}")
+print(f"Cabeças de atenção: {c.num_attention_heads} de Q, {c.num_key_value_heads} de K/V "
+      f"(dimensão por cabeça: {c.hidden_size // c.num_attention_heads})")
+print(f"Vocabulário: {c.vocab_size:,} | contexto: {c.max_position_embeddings:,} | "
+      f"RoPE theta: {c.rope_parameters['rope_theta']:,.0f} | saída = embedding? {c.tie_word_embeddings}".replace(",", "."))
+
+print("\nUma camada por dentro:")
+print(modelo.model.layers[0])
+
+grupos = Counter()
+for nome, p in modelo.named_parameters():
+    if "embed_tokens" in nome:
+        grupos["embedding (tabela de tokens)"] += p.numel()
+    elif "self_attn" in nome:
+        grupos["atenção (q, k, v, o)"] += p.numel()
+    elif "mlp" in nome:
+        grupos["MLP (gate, up, down)"] += p.numel()
+    else:
+        grupos["normalização (RMSNorm)"] += p.numel()
+total = sum(grupos.values())
+print(f"\nOnde estão os {total:,} parâmetros:".replace(",", "."))
+for g, n in grupos.most_common():
+    print(f"  {g:<30} {f'{n:,}'.replace(',', '.'):>12}  {n / total:6.1%}")</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o1">Camadas: 24 | largura (hidden): 896 | MLP: 4864
+Cabeças de atenção: 14 de Q, 2 de K/V (dimensão por cabeça: 64)
+Vocabulário: 151.936 | contexto: 32.768 | RoPE theta: 1.000.000 | saída = embedding? True
+
+Uma camada por dentro:
+Qwen2DecoderLayer(
+  (self_attn): Qwen2Attention(
+    (q_proj): Linear(in_features=896, out_features=896, bias=True)
+    (k_proj): Linear(in_features=896, out_features=128, bias=True)
+    (v_proj): Linear(in_features=896, out_features=128, bias=True)
+    (o_proj): Linear(in_features=896, out_features=896, bias=False)
+  )
+  (mlp): Qwen2MLP(
+    (gate_proj): Linear(in_features=896, out_features=4864, bias=False)
+    (up_proj): Linear(in_features=896, out_features=4864, bias=False)
+    (down_proj): Linear(in_features=4864, out_features=896, bias=False)
+    (act_fn): SiLUActivation()
+  )
+  (input_layernorm): Qwen2RMSNorm((896,), eps=1e-06)
+  (post_attention_layernorm): Qwen2RMSNorm((896,), eps=1e-06)
+)
+
+Onde estão os 494.032.768 parâmetros:
+  MLP (gate, up, down)            313.786.368   63.5%
+  embedding (tabela de tokens)    136.134.656   27.6%
+  atenção (q, k, v, o)             44.067.840    8.9%
+  normalização (RMSNorm)               43.904    0.0%</script>
+<p><b>O que observar:</b> a camada inteira cabe em 9 linhas: 4 matrizes de atenção, 3 do MLP e 2 normas. O <code>k_proj</code> e o <code>v_proj</code> saem com 128 números (2 cabeças × 64) e o <code>q_proj</code> com 896 (14 × 64): é o GQA aparecendo nas formas. Só Q, K e V têm <code>bias</code>, uma marca do Qwen. E a soma confirma a tabela da seção 1: o MLP tem 63,5% dos parâmetros. Não aparece uma camada de saída separada porque ela reaproveita a tabela de embedding (<code>tie_word_embeddings = True</code>).</p>
+
+<h3>Passo 2: <code>atencao_na_mao.py</code></h3>
+<p>Captura a entrada real da atenção da camada 0 (com um <i>hook</i>, uma função que o PyTorch chama no meio da conta), refaz tudo com as fórmulas da seção 2 e compara com a saída do modelo.</p>
+<div class="code"><div class="lbl">atencao_na_mao.py</div><pre><code data-src="p2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p2"># atencao_na_mao.py — Passo 2: refazer a atenção da camada 0 do Qwen "na mão" e conferir
+# Mesma conta do modelo: projeções Q/K/V -> RoPE -> softmax com máscara causal -> mistura -> o_proj.
+import torch
+from transformers import AutoTokenizer, AutoModelForCausalLM
+
+NOME = "Qwen/Qwen2.5-0.5B-Instruct"
+tok = AutoTokenizer.from_pretrained(NOME)
+modelo = AutoModelForCausalLM.from_pretrained(NOME, dtype=torch.float32,
+                                              attn_implementation="eager").eval()  # "eager" devolve os pesos
+c = modelo.config
+camada = modelo.model.layers[0]
+attn = camada.self_attn
+H, HKV, D = c.num_attention_heads, c.num_key_value_heads, c.hidden_size // c.num_attention_heads
+
+frase = "O gato subiu no telhado porque ele estava com medo do cachorro"
+ids = tok(frase, return_tensors="pt").input_ids
+pecas = [tok.decode([i]) for i in ids[0]]
+T = ids.shape[1]
+
+# Captura a entrada e a saída verdadeiras da atenção da camada 0
+guardado = {}
+camada.input_layernorm.register_forward_hook(lambda m, e, s: guardado.update(x=s))
+attn.register_forward_hook(lambda m, e, s: guardado.update(saida=s[0]))
+with torch.no_grad():
+    todas = modelo(ids, output_attentions=True).attentions   # pesos de atenção das 24 camadas
+x = guardado["x"][0]                                       # (T, 896): os tokens já normalizados
+
+with torch.no_grad():
+    # 1) Projeções: cada token vira uma pergunta (Q), uma etiqueta (K) e um conteúdo (V)
+    q = attn.q_proj(x).view(T, H, D).transpose(0, 1)       # (14 cabeças, T, 64)
+    k = attn.k_proj(x).view(T, HKV, D).transpose(0, 1)     # (2 cabeças, T, 64): GQA
+    v = attn.v_proj(x).view(T, HKV, D).transpose(0, 1)
+
+    # 2) RoPE: gira pares de números de Q e K por um ângulo que depende da posição
+    theta = c.rope_parameters["rope_theta"]
+    freq = 1.0 / theta ** (torch.arange(0, D, 2).float() / D)        # (32,)
+    ang = torch.outer(torch.arange(T).float(), freq)                 # (T, 32)
+    cos, sin = torch.cat([ang, ang], -1).cos(), torch.cat([ang, ang], -1).sin()
+
+    def girar(t):
+        a, b = t[..., :D // 2], t[..., D // 2:]
+        return t * cos + torch.cat([-b, a], -1) * sin
+
+    q, k = girar(q), girar(k)
+
+    # 3) GQA: as 2 cabeças de K/V são compartilhadas por grupos de 7 cabeças de Q
+    k, v = k.repeat_interleave(H // HKV, 0), v.repeat_interleave(H // HKV, 0)
+
+    # 4) Notas de atenção: Q·K / raiz(64), sem olhar para o futuro (máscara causal), softmax
+    notas = q @ k.transpose(-1, -2) / D ** 0.5                       # (14, T, T)
+    notas = notas.masked_fill(torch.triu(torch.ones(T, T, dtype=torch.bool), 1), float("-inf"))
+    pesos = notas.softmax(-1)
+
+    # 5) Cada token vira a média dos V, pesada pelas notas; junta as cabeças; o_proj
+    mistura = (pesos @ v).transpose(0, 1).reshape(T, H * D)
+    minha = attn.o_proj(mistura)
+
+dif = (minha - guardado["saida"][0]).abs().max().item()
+print(f"Frase: {T} tokens -> {pecas}")
+print(f"Diferença máxima entre a minha atenção e a do modelo: {dif:.2e}")
+
+# Para onde o token " ele" olha? (média das 14 cabeças)
+pos = pecas.index(" ele")
+media = pesos[:, pos, :pos + 1].mean(0)
+print(f"\nNa camada 0, o token ' ele' (posição {pos}) presta atenção em:")
+for i in media.argsort(descending=True)[:5].tolist():
+    print(f"  {pecas[i]!r:<12} {media[i].item():5.1%}  " + "#" * int(media[i].item() * 60))
+
+# E nas camadas mais fundas? Procura a cabeça em que ' ele' mais olha para ' g' + 'ato' (o gato)
+gato = [pecas.index(" g"), pecas.index("ato")]
+melhor = max(((L, h) for L in range(len(todas)) for h in range(H)),
+             key=lambda Lh: todas[Lh[0]][0, Lh[1], pos, gato].sum().item())
+L, h = melhor
+w = todas[L][0, h, pos, :pos + 1]
+print(f"\nCamada {L}, cabeça {h}: ' ele' presta atenção em:")
+for i in w.argsort(descending=True)[:3].tolist():
+    print(f"  {pecas[i]!r:<12} {w[i].item():5.1%}  " + "#" * int(w[i].item() * 60))
+
+# Quanto de atenção vai para o 1º token ('O'), em média, em cada camada
+primeiro = [f"{a[0, :, :, 0].mean().item():.0%}" for a in todas]
+print("\nAtenção média no 1º token, camada 0 a 23:", " ".join(primeiro))</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o2">Frase: 18 tokens -> ['O', ' g', 'ato', ' sub', 'iu', ' no', ' tel', 'h', 'ado', ' porque', ' ele', ' estava', ' com', ' med', 'o', ' do', ' cach', 'orro']
+Diferença máxima entre a minha atenção e a do modelo: 0.00e+00
+
+Na camada 0, o token ' ele' (posição 10) presta atenção em:
+  ' porque'    30.1%  ##################
+  ' ele'       22.9%  #############
+  'ado'         9.5%  #####
+  'h'           7.9%  ####
+  ' no'         5.8%  ###
+
+Camada 5, cabeça 5: ' ele' presta atenção em:
+  'ato'        69.1%  #########################################
+  ' g'         10.5%  ######
+  'O'           6.3%  ###
+
+Atenção média no 1º token, camada 0 a 23: 15% 24% 19% 72% 59% 64% 59% 73% 44% 81% 56% 83% 51% 71% 59% 64% 93% 77% 77% 64% 89% 89% 40% 26%</script>
+<p><b>O que observar:</b> diferença <b>zero</b>: as 30 linhas de conta reproduzem exatamente a atenção do modelo (com a implementação "eager"; com a padrão, <code>sdpa</code>, a diferença fica em ~3e-8, só arredondamento). Na camada 0, "ele" olha para os vizinhos ("porque", ele mesmo): as primeiras camadas tratam do contexto local. Já na <b>camada 5, cabeça 5</b>, "ele" põe 80% da atenção em " g" + "ato": essa cabeça faz a ligação do pronome com quem ele se refere. Ninguém programou isso: surgiu sozinho no treino. A última linha mostra o attention sink: em várias camadas, de 50% a 93% da atenção vai para o 1º token ("O").</p>
+
+<h3>Passo 3: <code>kv_cache.py</code></h3>
+<div class="code"><div class="lbl">kv_cache.py</div><pre><code data-src="p3"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p3"># kv_cache.py — Passo 3: por que o KV cache existe e quanto ele ocupa
+import time
+import torch
+from transformers import AutoTokenizer, AutoModelForCausalLM
+
+NOME = "Qwen/Qwen2.5-0.5B-Instruct"
+tok = AutoTokenizer.from_pretrained(NOME)
+modelo = AutoModelForCausalLM.from_pretrained(NOME, dtype=torch.float32).eval()
+c = modelo.config
+entrada = tok("Era uma vez", return_tensors="pt")
+
+# 1) Gerar 150 tokens com e sem o cache (mesma resposta, tempos diferentes)
+for cache in (True, False):
+    t = time.perf_counter()
+    with torch.no_grad():
+        saida = modelo.generate(**entrada, max_new_tokens=150, min_new_tokens=150, do_sample=False,
+                                use_cache=cache, pad_token_id=tok.eos_token_id)
+    s = time.perf_counter() - t
+    print(f"use_cache={cache!s:<5}: 150 tokens em {s:5.1f} s ({150 / s:4.1f} tokens/s) | "
+          f"começo: {tok.decode(saida[0, entrada.input_ids.shape[1]:][:12])!r}")
+
+# 2) Tamanho do cache: para cada token guardamos K e V de cada camada
+D = c.hidden_size // c.num_attention_heads
+por_token = 2 * c.num_hidden_layers * c.num_key_value_heads * D * 2      # K e V, em bf16 (2 bytes)
+sem_gqa = 2 * c.num_hidden_layers * c.num_attention_heads * D * 2
+print(f"\nKV cache em bf16: {por_token / 1024:.0f} KB por token "
+      f"-> {por_token * c.max_position_embeddings / 1e6:.0f} MB com o contexto cheio ({c.max_position_embeddings:,} tokens)".replace(",", "."))
+print(f"Sem GQA (14 cabeças de K/V em vez de 2): {sem_gqa / 1024:.0f} KB por token "
+      f"-> {sem_gqa * c.max_position_embeddings / 1e6:.0f} MB")</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o3"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o3">use_cache=True : 150 tokens em  11.2 s (13.4 tokens/s) | começo: ', quando a humanidade era um solo de terra e água'
+use_cache=False: 150 tokens em  34.9 s ( 4.3 tokens/s) | começo: ', quando a humanidade era um solo de terra e água'
+
+KV cache em bf16: 12 KB por token -> 403 MB com o contexto cheio (32.768 tokens)
+Sem GQA (14 cabeças de K/V em vez de 2): 84 KB por token -> 2819 MB</script>
+<p><b>O que observar:</b> a mesma resposta, 3 vezes mais rápida com o cache (13,4 contra 4,3 tokens por segundo). Sem cache, cada token novo refaz a conta da sequência inteira, e a geração vai ficando mais lenta quanto mais longo o texto. A conta do tamanho mostra o papel do GQA: 403 MB para o contexto cheio, contra 2,8 GB se cada uma das 14 cabeças guardasse seus próprios K e V.</p>
+
+<h3>Se der erro</h3>
+<table class="stack">
+<thead><tr><th>Mensagem</th><th>Causa provável</th><th>Solução</th></tr></thead>
+<tbody>
+<tr><td><code>KeyError: 'rope_theta'</code> ou <code>rope_parameters</code> não existe</td><td>Versão antiga da transformers (antes da 5) guardava o valor direto na config</td><td>Use <code>c.rope_theta</code> ou atualize: <code>pip install -U transformers</code></td></tr>
+<tr><td><code>attentions</code> vem <code>None</code></td><td>A implementação padrão (<code>sdpa</code>) não devolve os pesos</td><td>Carregue com <code>attn_implementation="eager"</code>, como no Passo 2</td></tr>
+<tr><td><code>ValueError: ' ele' is not in list</code></td><td>Você trocou a frase e o tokenizador cortou a palavra de outro jeito</td><td>Veja a lista impressa na 1ª linha e use o pedaço exato</td></tr>
+</tbody></table>
+</div></section>
+
+<!-- ===================== RESUMO ===================== -->
+<section class="band end" id="resumo"><div class="wrap">
+<h2>Resumo em 5 linhas</h2>
+<ol class="txt">
+<li>Um LLM é embedding → N camadas (atenção + MLP, cada uma somada na estrada residual) → notas para cada token do vocabulário.</li>
+<li>Atenção = softmax(Q·Kᵀ/√d)·V com máscara causal; várias cabeças procuram coisas diferentes, e o RoPE dá a noção de posição.</li>
+<li>O MLP (SwiGLU) tem a maior parte dos parâmetros; RMSNorm e resíduos deixam empilhar dezenas de camadas.</li>
+<li>KV cache troca memória por velocidade; GQA encolhe esse cache dividindo K/V entre cabeças.</li>
+<li>Famílias: decoder-only (chat), encoder-only (embeddings), encoder-decoder (tradução, Whisper), MoE (muitos parâmetros, poucos ativos) e Mamba.</li>
+</ol>
+<p><b>Próximo assunto sugerido:</b> página 6, <b>Voz</b> (TTS e STT). O Whisper é um encoder-decoder, e você vai ver como o áudio vira tokens.</p>
+</div></section>
+
+<!-- ===================== FONTES ===================== -->
+<section class="band" id="fontes"><div class="wrap">
+<h2>Fontes</h2>
+<p class="small">Consultadas em dezembro de 2026. Versões de bibliotecas mudam rápido: se um comando falhar, confira a documentação oficial.</p>
+<ul class="src">
+<li><a href="https://arxiv.org/abs/1706.03762">Vaswani et al. (2017): Attention Is All You Need</a> (o Transformer)</li>
+<li><a href="https://arxiv.org/abs/2305.13245">Ainslie et al. (2023): GQA</a> · <a href="https://arxiv.org/abs/2104.09864">Su et al. (2021): RoFormer / RoPE</a> · <a href="https://arxiv.org/abs/2002.05202">Shazeer (2020): GLU Variants (SwiGLU)</a></li>
+<li><a href="https://arxiv.org/abs/2309.17453">Xiao et al. (2023): Attention Sinks</a></li>
+<li><a href="https://arxiv.org/abs/2401.04088">Jiang et al. (2024): Mixtral of Experts</a> · <a href="https://arxiv.org/abs/2312.00752">Gu e Dao (2023): Mamba</a> · <a href="https://arxiv.org/abs/1810.04805">Devlin et al. (2018): BERT</a></li>
+<li><a href="https://arxiv.org/abs/2202.05262">Meng et al. (2022): fatos guardados nos MLPs (ROME)</a></li>
+<li><a href="https://jalammar.github.io/illustrated-transformer/">Jay Alammar: The Illustrated Transformer</a> (explicação visual, em inglês)</li>
+<li><a href="https://huggingface.co/docs/transformers/model_doc/qwen2">Hugging Face: documentação do Qwen2</a> · <a href="https://huggingface.co/docs/transformers/attention_interface">Attention interface (eager, sdpa)</a></li>
+<li><a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct">Qwen/Qwen2.5-0.5B-Instruct</a></li>
+</ul>
+</div></section>
+
+<script>
+{
+  for (const c of document.querySelectorAll('code[data-src]')) {
+    const s = document.getElementById(c.dataset.src);
+    if (s) c.textContent = s.textContent.replace(/^\n/, '');
+  }
+  for (const b of document.querySelectorAll('.code button')) {
+    b.addEventListener('click', async () => {
+      const t = b.parentElement.querySelector('code').textContent;
+      try { await navigator.clipboard.writeText(t); b.textContent = 'Copiado'; }
+      catch (e) { b.textContent = 'Selecione e copie'; }
+      setTimeout(() => { b.textContent = 'Copiar'; }, 1800);
+    });
+  }
+}
+</script>
+<button type="button" class="ir-topo" hidden aria-label="Voltar ao topo da página">↑ Topo</button>
+<script>
+{
+  const b = document.querySelector('.ir-topo');
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)');
+  const ver = () => { b.hidden = scrollY < 600; };
+  addEventListener('scroll', ver, { passive: true });
+  ver();
+  b.addEventListener('click', () => {
+    scrollTo({ top: 0, behavior: calmo.matches ? 'auto' : 'smooth' });
+    document.getElementById('topo').focus({ preventScroll: true });   // teclado volta para o começo
+  });
+}
+</script>
+</body>
+</html>

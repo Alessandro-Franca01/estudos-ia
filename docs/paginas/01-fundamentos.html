@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fundamentos de LLMs</title>
+<meta name="claude:search" content="Página de estudo em português sobre fundamentos de modelos de IA e LLMs: modelo = arquitetura + pesos, parâmetros, treino (perda, gradiente, otimizador), tokens e tokenizador, embeddings, previsão do próximo token, temperatura, janela de contexto, modelo base x instruct. Tem testes de fixação com respostas escondidas e um projeto prático em Python que treina um mini-modelo de letras e roda o Qwen2.5 0.5B na CPU.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/estilo.css">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+<div class="wrap grid">
+  <div>
+    <span class="tag">Trilha de estudos · Página 1 de 10</span>
+    <h1>Fundamentos: como um LLM funciona por dentro</h1>
+    <p>Um LLM é uma máquina de adivinhar o próximo pedaço de texto. Aqui você entende o que é um modelo, como ele aprende, como ele lê (tokens) e como ele escreve (probabilidades e temperatura).</p>
+    <p class="small" style="color:inherit;opacity:.85">Tempo de leitura: uns 40 minutos. Projeto prático: uns 30 minutos na CPU do seu Windows.</p>
+  </div>
+  <div class="path" aria-label="Caminho de uma frase dentro de um LLM: ler, calcular e escrever">
+    <div class="stage"><b>1. Ler</b>
+      <div class="box">"A capital do Brasil é"<small>o texto que você digita</small></div>
+      <div class="arrow">↓ tokenizador</div>
+      <div class="box p">[32, 6722, 653, 41925, 3958]<small>5 tokens viram 5 números (IDs)</small></div>
+    </div>
+    <div class="stage"><b>2. Calcular</b>
+      <div class="box">Arquitetura<small>a receita: camadas e contas</small></div>
+      <div class="box p">Pesos<small>494 milhões de números aprendidos</small></div>
+      <div class="arrow">↓ multiplica e soma</div>
+    </div>
+    <div class="stage"><b>3. Escrever</b>
+      <div class="box">Probabilidades<small>uma para cada token do vocabulário</small></div>
+      <div class="box e">" de" 23%<small>a maior aposta do Qwen 0.5B: ele pensou em dinheiro! (projeto prático)</small></div>
+      <div class="arrow">↺ cola no fim e repete</div>
+    </div>
+  </div>
+</div>
+</header>
+
+<nav aria-label="Seções"><div class="scroll">
+<a href="#modelo">1. O que é um modelo</a><a href="#treino">2. Como aprende</a><a href="#tokens">3. Como lê (tokens)</a><a href="#escreve">4. Como escreve</a><a href="#projeto">Projeto prático</a><a href="#resumo">Resumo</a><a href="#fontes">Fontes</a><a href="../index.html">← Trilha</a>
+</div></nav>
+
+<!-- ===================== 1 ===================== -->
+<section class="band" id="modelo"><div class="wrap">
+<h2>1. O que é um modelo: arquitetura + pesos</h2>
+<div class="txt">
+<p>Um modelo de IA é uma <b>função</b>: recebe números e devolve números. Ela tem duas partes:</p>
+<ul>
+<li><b>Arquitetura</b>: a receita. Diz quais contas fazer e em que ordem (camadas, multiplicações, somas). É código, escrito por pessoas.</li>
+<li><b>Pesos</b> (ou <b>parâmetros</b>): os números dentro dessas contas. No começo são aleatórios; o <b>treino</b> ajusta cada um até a função dar boas respostas.</li>
+</ul>
+<p>Analogia: a arquitetura é a <b>forma</b> do bolo; os pesos são a <b>massa</b> que foi sendo ajustada até ficar no ponto. Mesma forma com outra massa dá outro bolo: é por isso que existem vários modelos com a mesma arquitetura (Llama, Qwen…) e pesos diferentes.</p>
+</div>
+
+<h3>Termos que aparecem o tempo todo</h3>
+<ul class="txt">
+<li><b>Tensor</b>: tabela de números com uma ou mais dimensões (vetor, matriz, "cubo"…). Os pesos ficam guardados em tensores.</li>
+<li><b>Camada</b>: um pedaço da receita. Uma camada <i>linear</i> faz "multiplica pela matriz de pesos e soma um vetor". Entre elas vem uma <b>função de ativação</b> (ReLU, tanh…) que deixa o modelo aprender coisas que não são linhas retas.</li>
+<li><b>"0.5B", "7B", "70B"</b>: quantos bilhões (<i>billions</i>) de parâmetros. O Qwen2.5-0.5B tem cerca de 494 milhões.</li>
+<li><b>Inferência</b>: usar o modelo pronto (os pesos não mudam). É o que você faz ao conversar com um chat.</li>
+</ul>
+
+<div class="note"><b>Conta de bolso para a memória:</b> parâmetros × bytes por número. Em <code>float32</code> cada número ocupa 4 bytes; em <code>float16</code>/<code>bfloat16</code>, 2 bytes. Então um modelo de 7 bilhões precisa de ~28 GB em float32 e ~14 GB em bf16, só para os pesos. Por isso a página 3 (Quantização) existe: com 4 bits, o mesmo modelo cai para uns 4 GB.</div>
+
+<div class="code"><div class="lbl">Arquitetura (código) + pesos (números) em PyTorch</div><pre><code data-src="s1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s1">import torch.nn as nn
+
+# Arquitetura: a receita
+rede = nn.Sequential(nn.Linear(3, 4), nn.ReLU(), nn.Linear(4, 2))
+
+# Pesos: os números dentro da receita
+for nome, p in rede.state_dict().items():
+    print(nome, tuple(p.shape))
+# 0.weight (4, 3)   0.bias (4,)   2.weight (2, 4)   2.bias (2,)
+print(sum(p.numel() for p in rede.parameters()))   # 4*3+4 + 2*4+2 = 26 parâmetros</script>
+
+<div class="quiz">
+<h3>Teste de fixação 1</h3>
+<ol>
+<li>Dois modelos têm exatamente a mesma arquitetura, mas respondem de jeitos bem diferentes. O que muda entre eles?
+<details><summary>Ver resposta</summary><div>Os <b>pesos</b>. Foram treinados com dados ou objetivos diferentes, então os números dentro das contas são outros.</div></details></li>
+<li>Quanto de memória ocupam só os pesos de um modelo de 3 bilhões de parâmetros em bfloat16?
+<ul><li>a) 3 GB</li><li>b) 6 GB</li><li>c) 12 GB</li><li>d) 24 GB</li></ul>
+<details><summary>Ver resposta</summary><div><b>b.</b> 3 bilhões × 2 bytes = 6 GB. Em float32 seriam 12 GB.</div></details></li>
+<li>Quantos parâmetros tem uma camada <code>nn.Linear(10, 5)</code>?
+<details><summary>Ver resposta</summary><div>55. A matriz de pesos tem 10 × 5 = 50 números e o vetor de bias tem 5.</div></details></li>
+<li>Verdadeiro ou falso: quando você conversa com um chatbot, os pesos dele vão mudando para aprender com você.
+<details><summary>Ver resposta</summary><div><b>Falso.</b> Na inferência os pesos ficam parados. O que "lembra" da conversa é o texto da conversa, que é mandado de novo a cada mensagem (veja janela de contexto, na seção 3).</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 2 ===================== -->
+<section class="band alt" id="treino"><div class="wrap">
+<h2>2. Como um modelo aprende</h2>
+<div class="txt">
+<p>Treinar é um ciclo repetido milhares (ou bilhões) de vezes: <b>chutar, medir o erro, ajustar um pouquinho</b>.</p>
+</div>
+<div class="anat" aria-label="Ciclo de treino">
+  <div class="a" style="width:22%">1. Previsão<small>o modelo chuta a resposta</small></div>
+  <div class="b" style="width:26%">2. Perda (loss)<small>um número que diz o tamanho do erro</small></div>
+  <div class="c">3. Gradiente + otimizador<small>calcula para que lado mexer cada peso e mexe um pouco. Volta ao 1.</small></div>
+</div>
+<ul class="txt">
+<li><b>Perda (loss)</b>: o erro em um número só. Quanto menor, melhor. Em LLMs a perda mais comum é a <b>entropia cruzada</b>: ela é baixa quando o modelo deu probabilidade alta para o token certo.</li>
+<li><b>Gradiente</b>: para cada peso, diz "se você aumentar este número, a perda sobe ou desce, e quanto". O PyTorch calcula sozinho com <code>perda.backward()</code> (isso se chama <i>backpropagation</i>).</li>
+<li><b>Otimizador</b>: a regra que usa o gradiente para mexer nos pesos. O mais usado é o <b>Adam</b> (ou AdamW).</li>
+<li><b>Taxa de aprendizado (learning rate)</b>: o tamanho do passo. Grande demais, o treino "pula" e não converge; pequena demais, demora uma eternidade.</li>
+<li><b>Lote (batch), passo e época</b>: lote é um grupo de exemplos processados juntos; passo é um ajuste dos pesos; época é passar uma vez por todos os dados.</li>
+<li><b>Overfitting</b>: o modelo decora os dados de treino em vez de aprender o padrão. Vai bem no treino e mal em coisas novas.</li>
+</ul>
+
+<div class="code"><div class="lbl">O ciclo de treino em 5 linhas (PyTorch)</div><pre><code data-src="s2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s2">otim = torch.optim.Adam(modelo.parameters(), lr=1e-2)
+for passo in range(1500):
+    perda = F.cross_entropy(modelo(X), Y)   # 1-2. chuta e mede o erro
+    otim.zero_grad()                         # limpa os gradientes do passo anterior
+    perda.backward()                         # 3. calcula o gradiente de cada peso
+    otim.step()                              # 3. mexe os pesos um pouquinho</script>
+
+<h3>As fases de um LLM de verdade</h3>
+<table class="stack">
+<thead><tr><th>Fase</th><th>O que acontece</th><th>Resultado</th></tr></thead>
+<tbody>
+<tr><td><b>Pré-treino</b></td><td>Prever o próximo token em trilhões de tokens de texto da internet, livros e código. Meses de GPUs, milhões de dólares.</td><td><b>Modelo base</b>: continua textos, mas não "conversa" direito</td></tr>
+<tr><td><b>Ajuste de instruções</b> (SFT)</td><td>Treino extra com exemplos de pergunta → boa resposta, no formato de chat.</td><td><b>Modelo instruct/chat</b>: segue pedidos</td></tr>
+<tr><td><b>Ajuste por preferência</b> (RLHF, DPO…)</td><td>Pessoas (ou outro modelo) dizem qual de duas respostas é melhor; o modelo aprende a preferir as boas.</td><td>Respostas mais úteis e seguras</td></tr>
+<tr><td><b>Seu fine-tuning</b></td><td>Você parte de um modelo pronto e treina um pouco com os seus dados (como no seu Piper).</td><td>Modelo adaptado ao seu caso (página 4)</td></tr>
+</tbody></table>
+<div class="note"><b>Exemplo real no Hugging Face:</b> <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B">Qwen/Qwen2.5-0.5B</a> é o modelo <b>base</b> e <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct">Qwen/Qwen2.5-0.5B-Instruct</a> é a versão <b>instruct</b>. Mesma arquitetura, mesmo tamanho; pesos diferentes depois das fases de ajuste.</div>
+
+<div class="quiz">
+<h3>Teste de fixação 2</h3>
+<ol>
+<li>Coloque na ordem: <code>otim.step()</code>, cálculo da perda, <code>perda.backward()</code>, previsão do modelo.
+<details><summary>Ver resposta</summary><div>Previsão → perda → <code>backward()</code> (gradientes) → <code>step()</code> (ajusta os pesos).</div></details></li>
+<li>A perda do seu treino fica pulando para cima e para baixo e nunca cai. Qual o suspeito número 1?
+<ul><li>a) Poucos parâmetros</li><li>b) Taxa de aprendizado alta demais</li><li>c) Arquivo salvo em safetensors</li><li>d) Falta de GPU</li></ul>
+<details><summary>Ver resposta</summary><div><b>b.</b> Passos grandes demais fazem o otimizador "pular" o ponto bom. Tente diminuir o learning rate (por exemplo, de 1e-2 para 1e-3).</div></details></li>
+<li>Qual a diferença entre um modelo base e um instruct?
+<details><summary>Ver resposta</summary><div>O base só fez o pré-treino (prever o próximo token): ele continua textos. O instruct passou por treino extra com exemplos de conversa e preferência, então responde a pedidos no formato de chat.</div></details></li>
+<li>Seu modelo acerta 100% no treino e erra muito em frases novas. Que nome tem isso?
+<details><summary>Ver resposta</summary><div><b>Overfitting</b>: decorou os exemplos em vez de aprender o padrão. Você vai ver isso no projeto prático: o mini-modelo treinado num poema só sabe repetir o poema.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 3 ===================== -->
+<section class="band" id="tokens"><div class="wrap">
+<h2>3. Como um LLM lê: tokens</h2>
+<div class="txt">
+<p>O modelo só entende números. O <b>tokenizador</b> corta o texto em pedaços (<b>tokens</b>) e troca cada pedaço por um número (o <b>ID</b>). Um token pode ser uma palavra inteira, um pedaço de palavra, um espaço ou um sinal.</p>
+</div>
+<ul class="txt">
+<li><b>Vocabulário</b>: a lista de todos os tokens que o tokenizador conhece. O do Qwen2.5 tem uns 151 mil.</li>
+<li><b>BPE</b> (Byte-Pair Encoding): o método mais comum para montar o vocabulário. Começa com letras (bytes) e vai juntando os pares que mais aparecem juntos nos textos de treino, até chegar ao tamanho desejado.</li>
+<li><b>Embedding</b>: a primeira camada do modelo troca cada ID por um <b>vetor</b> (uma lista de números, 896 no Qwen2.5-0.5B). Tokens com sentido parecido acabam com vetores parecidos.</li>
+<li><b>Janela de contexto</b>: quantos tokens o modelo consegue olhar de uma vez (pergunta + histórico + resposta). Passou disso, o começo é cortado ou dá erro.</li>
+</ul>
+
+<div class="bula">
+  <div class="card g"><h4>Por que português "custa" mais <span>tokens</span></h4><dl>
+  <dt>O que acontece</dt><dd>O vocabulário é montado com textos de treino em que o inglês domina. Palavras em inglês viram 1 token; em português, muitas são cortadas em 2 ou 3.</dd>
+  <dt>Por que importa</dt><dd>APIs cobram por token e a janela de contexto é medida em tokens. O mesmo texto em português gasta mais dos dois.</dd>
+  <dt>Medido no projeto</dt><dd>No tokenizador do Qwen2.5, a mesma frase deu 13 tokens em português e 8 em inglês (Passo 2 do projeto).</dd></dl></div>
+  <div class="card"><h4>Tokens especiais <span>&lt;|im_start|&gt;</span></h4><dl>
+  <dt>O que são</dt><dd>Tokens que marcam estrutura: início e fim de mensagem, quem está falando (system, user, assistant), fim do texto.</dd>
+  <dt>Chat template</dt><dd>A conversa que você vê como balões é, para o modelo, um texto só com essas marcações. Cada modelo tem o seu formato.</dd>
+  <dt>Atenção</dt><dd>Usar o template errado deixa um modelo instruct confuso. A <code>transformers</code> aplica o certo com <code>apply_chat_template</code>.</dd></dl></div>
+</div>
+
+<div class="code"><div class="lbl">Ver os tokens de uma frase</div><pre><code data-src="s3"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s3">from transformers import AutoTokenizer
+tok = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B-Instruct")
+ids = tok.encode("A capital do Brasil é")
+print(ids)                              # os números que o modelo recebe
+print([tok.decode([i]) for i in ids])   # o pedaço de texto de cada um</script>
+
+<div class="quiz">
+<h3>Teste de fixação 3</h3>
+<ol>
+<li>O que o tokenizador entrega para o modelo?
+<details><summary>Ver resposta</summary><div>Uma lista de IDs (números inteiros), um para cada token do texto.</div></details></li>
+<li>Por que a mesma frase costuma virar mais tokens em português do que em inglês?
+<details><summary>Ver resposta</summary><div>Porque o vocabulário (BPE) foi montado com mais texto em inglês. As palavras inglesas frequentes viraram tokens inteiros; as portuguesas muitas vezes ficam cortadas em pedaços.</div></details></li>
+<li>Um modelo tem janela de contexto de 4.096 tokens. Sua conversa já tem 4.000 tokens e você pede uma resposta longa. O que pode acontecer?
+<details><summary>Ver resposta</summary><div>A resposta é cortada depois de uns 96 tokens, ou o programa joga fora o começo da conversa para caber (e o modelo "esquece" o que estava lá).</div></details></li>
+<li>O que é um embedding, em uma frase?
+<details><summary>Ver resposta</summary><div>O vetor de números que representa um token dentro do modelo. É a primeira coisa que o modelo faz com cada ID.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 4 ===================== -->
+<section class="band alt" id="escreve"><div class="wrap">
+<h2>4. Como um LLM escreve: um token por vez</h2>
+<div class="txt">
+<p>Dado o texto até aqui, o modelo devolve uma <b>nota</b> (logit) para cada token do vocabulário. A função <b>softmax</b> transforma essas notas em <b>probabilidades</b> que somam 100%. Escolhe-se um token, ele é colado no fim do texto, e tudo se repete. Isso se chama geração <b>autorregressiva</b>.</p>
+<p>Por dentro, quase todo LLM atual é um <b>Transformer</b>: uma pilha de camadas iguais em que cada token "olha" para os tokens anteriores (o mecanismo de <b>atenção</b>) para decidir o que importa. Os detalhes ficam para a página 5 (Arquiteturas).</p>
+</div>
+
+<h3>Como escolher o próximo token</h3>
+<table class="stack">
+<thead><tr><th>Estratégia</th><th>O que faz</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><b>Gulosa</b> (greedy, temperatura 0)</td><td>Pega sempre o mais provável</td><td>Respostas exatas e repetíveis: extrair dados, classificar, código</td></tr>
+<tr><td><b>Temperatura</b></td><td>Divide os logits antes do softmax. Abaixo de 1 deixa o favorito ainda mais favorito; acima de 1 achata as chances e dá espaço para tokens raros</td><td>0,2 a 0,8 para respostas sóbrias; perto de 1 para texto criativo; muito acima disso vira bagunça</td></tr>
+<tr><td><b>Top-k</b></td><td>Sorteia só entre os k tokens mais prováveis</td><td>Cortar o "lixo" da cauda</td></tr>
+<tr><td><b>Top-p</b> (nucleus)</td><td>Sorteia só entre os tokens que, somados, chegam a p (ex.: 90%) de probabilidade</td><td>Mesmo objetivo do top-k, mas se adapta: às vezes são 2 tokens, às vezes 50</td></tr>
+</tbody></table>
+
+<div class="code"><div class="lbl">Temperatura na mão: mesmas notas, probabilidades diferentes</div><pre><code data-src="s4"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s4">import torch
+logits = torch.tensor([3.0, 2.0, 0.5])       # notas para " Brasília", " Rio", " São"
+for t in (0.5, 1.0, 2.0):
+    print(t, torch.softmax(logits / t, dim=0).round(decimals=2))
+# 0.5 tensor([0.88, 0.12, 0.01])  -> quase sempre Brasília
+# 1.0 tensor([0.69, 0.25, 0.06])
+# 2.0 tensor([0.53, 0.32, 0.15])  -> os outros ganham chance</script>
+
+<div class="note warn"><b>Por que LLMs "alucinam":</b> o modelo não consulta um banco de fatos; ele escolhe o token que <i>parece</i> mais provável depois do texto. Quando não sabe, ainda assim há algum token com a maior probabilidade, e o texto sai fluente e errado. Dar o documento certo no contexto (RAG, página 4) ajuda bastante.</div>
+
+<div class="quiz">
+<h3>Teste de fixação 4</h3>
+<ol>
+<li>Você quer que o modelo extraia o CPF de um texto sempre do mesmo jeito. Que temperatura usar?
+<ul><li>a) 0</li><li>b) 1,0</li><li>c) 1,5</li><li>d) tanto faz</li></ul>
+<details><summary>Ver resposta</summary><div><b>a.</b> Com temperatura 0 (gulosa) a resposta é sempre a mais provável e se repete igual, que é o que você quer para extrair dados.</div></details></li>
+<li>O que significa "autorregressivo"?
+<details><summary>Ver resposta</summary><div>O modelo gera um token, cola no fim do texto e usa esse texto maior para prever o próximo, repetindo até parar.</div></details></li>
+<li>Top-p = 0,9 e os dois tokens mais prováveis têm 70% e 25%. Entre quais tokens o modelo vai sortear?
+<details><summary>Ver resposta</summary><div>Só entre esses dois: 70% + 25% = 95%, que já passa de 90%. Os demais são descartados.</div></details></li>
+<li>Por que gerar 500 tokens demora mais do que ler um prompt de 500 tokens?
+<details><summary>Ver resposta</summary><div>Ler o prompt pode ser feito de uma vez (todos os tokens em paralelo). Gerar exige uma passada pelo modelo para <b>cada</b> token novo, um depois do outro.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== PROJETO ===================== -->
+<section class="band proj" id="projeto"><div class="wrap">
+<h2>Projeto prático: um LLM por dentro</h2>
+<p class="txt"><b>Objetivo:</b> treinar do zero um mini-modelo de letras e ver a perda cair; depois abrir um LLM de verdade (Qwen2.5 0.5B), ver como ele corta o texto em tokens, quais apostas ele faz para o próximo token e como a temperatura muda a resposta.</p>
+<div class="meta">
+<div><b>Tempo</b>uns 30 minutos (a maior parte é instalação e download)</div>
+<div><b>Onde roda</b>seu PC Windows, só CPU</div>
+<div><b>Custo</b>grátis</div>
+<div><b>Downloads</b><code>torch</code> (~120 MB) + <code>transformers</code>; modelo <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct">Qwen2.5-0.5B-Instruct</a> (988 MB, licença Apache 2.0)</div>
+<div><b>RAM</b>~3 GB livres no Passo 3 (ou ~1,5 GB em bfloat16)</div>
+</div>
+
+<h3>Pré-requisitos e instalação</h3>
+<p>Python 3.10 ou mais novo. Abra o PowerShell numa pasta vazia, por exemplo <code>C:\estudos\fundamentos</code>:</p>
+<div class="code"><pre><code data-src="p0"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p0">python -m venv .venv
+.venv\Scripts\activate
+pip install torch safetensors transformers numpy</script>
+
+<h3>Passo 1: <code>mini_treino.py</code> (sem download)</h3>
+<p>Um "mini-LLM" em que cada letra é um token. Ele lê 4 letras e tenta adivinhar a quinta. O texto de treino é a <i>Canção do Exílio</i>, de Gonçalves Dias (1843, domínio público).</p>
+<div class="code"><div class="lbl">mini_treino.py</div><pre><code data-src="p1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p1"># mini_treino.py — um "mini-LLM" de letras, treinado do zero na CPU
+# Mostra: modelo = arquitetura + pesos, perda caindo, próximo "token" e temperatura.
+import os
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from safetensors.torch import save_file
+
+torch.manual_seed(42)
+os.makedirs("saida", exist_ok=True)
+
+# Texto de treino: "Canção do Exílio", de Gonçalves Dias (1843, domínio público)
+TEXTO = """Minha terra tem palmeiras,
+Onde canta o Sabiá;
+As aves, que aqui gorjeiam,
+Não gorjeiam como lá.
+
+Nosso céu tem mais estrelas,
+Nossas várzeas têm mais flores,
+Nossos bosques têm mais vida,
+Nossa vida mais amores.
+
+Em cismar, sozinho, à noite,
+Mais prazer encontro eu lá;
+Minha terra tem palmeiras,
+Onde canta o Sabiá.
+
+Minha terra tem primores,
+Que tais não encontro eu cá;
+Em cismar sozinho, à noite,
+Mais prazer encontro eu lá;
+Minha terra tem palmeiras,
+Onde canta o Sabiá.
+
+Não permita Deus que eu morra,
+Sem que eu volte para lá;
+Sem que desfrute os primores
+Que não encontro por cá;
+Sem qu'inda aviste as palmeiras,
+Onde canta o Sabiá.
+"""
+
+# 1) Tokenizador: aqui cada LETRA é um token (os LLMs de verdade usam pedaços de palavra)
+letras = sorted(set(TEXTO))
+para_id = {c: i for i, c in enumerate(letras)}
+para_letra = {i: c for c, i in para_id.items()}
+codificar = lambda s: [para_id[c] for c in s]
+decodificar = lambda ids: "".join(para_letra[i] for i in ids)
+V = len(letras)
+print(f"Vocabulário: {V} tokens (letras diferentes)")
+print("Exemplo:", repr("Sabiá"), "->", codificar("Sabiá"))
+
+# 2) Exemplos de treino: 4 letras de contexto -> qual é a próxima
+CONTEXTO = 4
+dados = torch.tensor(codificar(TEXTO))
+X = torch.stack([dados[i:i + CONTEXTO] for i in range(len(dados) - CONTEXTO)])
+Y = dados[CONTEXTO:]
+print(f"Exemplos de treino: {len(X)}  (ex.: {decodificar(X[0].tolist())!r} -> {decodificar([Y[0].item()])!r})")
+
+# 3) Arquitetura (o "molde")
+class MiniLM(nn.Module):
+    def __init__(self, vocab, dim=24, oculta=128):
+        super().__init__()
+        self.emb = nn.Embedding(vocab, dim)                  # cada token vira um vetor de 24 números
+        self.oculta = nn.Linear(CONTEXTO * dim, oculta)
+        self.saida = nn.Linear(oculta, vocab)                # uma "nota" (logit) para cada token possível
+    def forward(self, ids):                                  # ids: (lote, CONTEXTO)
+        x = self.emb(ids).flatten(1)
+        return self.saida(torch.tanh(self.oculta(x)))
+
+modelo = MiniLM(V)
+print("\nPesos do modelo (nome -> forma):")
+for nome, p in modelo.state_dict().items():
+    print(f"  {nome:<16} {tuple(p.shape)}")
+n_param = sum(p.numel() for p in modelo.parameters())
+print(f"Total: {n_param:,} parâmetros".replace(",", "."))
+
+@torch.no_grad()
+def gerar(inicio, n=60, temperatura=1.0):
+    ids = codificar(inicio)
+    for _ in range(n):
+        logits = modelo(torch.tensor([ids[-CONTEXTO:]]))[0]
+        if temperatura == 0:                                 # sempre o mais provável
+            prox = int(logits.argmax())
+        else:
+            probs = F.softmax(logits / temperatura, dim=-1)
+            prox = int(torch.multinomial(probs, 1))
+        ids.append(prox)
+    return decodificar(ids)
+
+INICIO = "Minh"
+print("\nANTES do treino (pesos aleatórios):")
+print(" ", repr(gerar(INICIO, 50)))
+
+# 4) Treino: prever a próxima letra, medir o erro (perda) e ajustar os pesos
+otim = torch.optim.Adam(modelo.parameters(), lr=3e-3)
+print(f"\nPerda de um chute aleatório: ln({V}) = {torch.log(torch.tensor(float(V))):.2f}")
+for passo in range(1, 801):
+    perda = F.cross_entropy(modelo(X), Y)                    # quão errado o modelo está
+    otim.zero_grad()
+    perda.backward()                                         # gradiente: para que lado mexer cada peso
+    otim.step()                                              # mexe um pouquinho
+    if passo in (1, 50, 100, 200, 400, 800):
+        print(f"  passo {passo:>4}  perda {perda.item():.3f}")
+
+# 5) Próximo token: as probabilidades que o modelo dá
+modelo.eval()
+frase = "Minha terra tem "
+with torch.no_grad():
+    probs = F.softmax(modelo(torch.tensor([codificar(frase[-CONTEXTO:])]))[0], dim=-1)
+top = torch.topk(probs, 3)
+print(f"\nDepois de {frase!r}, as 3 letras mais prováveis:")
+for p, i in zip(top.values, top.indices):
+    print(f"  {decodificar([int(i)])!r:<6} {p.item():.1%}")
+
+# 6) Gerar com temperaturas diferentes
+for t in (0, 0.8, 1.5):
+    torch.manual_seed(1)
+    print(f"\nTemperatura {t}:")
+    print(" ", repr(gerar(INICIO, 60, t)))
+
+# 7) Salvar os pesos (página 2: formatos)
+save_file(modelo.state_dict(), "saida/mini_lm.safetensors")
+kb = os.path.getsize("saida/mini_lm.safetensors") / 1024
+print(f"\nPesos salvos: saida/mini_lm.safetensors = {kb:.1f} KB ({n_param:,} parâmetros x 4 bytes)".replace(",", "."))</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o1">Vocabulário: 41 tokens (letras diferentes)
+Exemplo: 'Sabiá' -> [13, 14, 15, 22, 37]
+Exemplos de treino: 638  (ex.: 'Minh' -> 'a')
+
+Pesos do modelo (nome -> forma):
+  emb.weight       (41, 24)
+  oculta.weight    (128, 96)
+  oculta.bias      (128,)
+  saida.weight     (41, 128)
+  saida.bias       (41,)
+Total: 18.689 parâmetros
+
+ANTES do treino (pesos aleatórios):
+  'Minhêéf\niNsêàtg.dQD lgebfEéhbjnNm\náiágcN\ns,d.vgfáuogjc'
+
+Perda de um chute aleatório: ln(41) = 3.71
+  passo    1  perda 3.805
+  passo   50  perda 0.545
+  passo  100  perda 0.159
+  passo  200  perda 0.118
+  passo  400  perda 0.111
+  passo  800  perda 0.109
+
+Depois de 'Minha terra tem ', as 3 letras mais prováveis:
+  'p'    80.0%
+  'm'    20.0%
+  'c'    0.0%
+
+Temperatura 0:
+  'Minha tem palmeiras,\nOnde canta o Sabiá.\n\nNosso céu tem palmeira'
+
+Temperatura 0.8:
+  'Minha tem mais estrelas,\nOnde canta o Sabiá.\n\nNão gorjeiam,\nNão '
+
+Temperatura 1.5:
+  'Minha tem mais estrelas,\nOnde canta oes\nQue não encontro eu morr'
+
+Pesos salvos: saida/mini_lm.safetensors = 73.4 KB (18.689 parâmetros x 4 bytes)</script>
+<p><b>O que observar:</b> a perda começa perto de ln(41) = 3,71 (chute aleatório entre 41 letras) e cai para 0,11. Depois de <code>"Minha terra tem "</code> o modelo dá 80% para <code>p</code> e 20% para <code>m</code>: no poema, "tem" vem seguido de "p" (palmeiras, primores) 5 vezes e de "m" (mais) 1 vez. Ele aprendeu as frequências do texto. Com temperatura 0 ele recita; com 0,8 mistura versos; com 1,5 começa a errar letras ("oes"). E como só viu um poema, só sabe falar do poema: <b>overfitting</b>. Os pesos (18.689 números × 4 bytes) ocupam 73 KB em safetensors.</p>
+
+<h3>Passo 2: <code>tokens.py</code> (baixa só o tokenizador, ~11 MB)</h3>
+<div class="code"><div class="lbl">tokens.py</div><pre><code data-src="p2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p2"># tokens.py — como um LLM de verdade "lê" o texto (baixa só o tokenizador, ~11 MB)
+from transformers import AutoTokenizer
+
+NOME = "Qwen/Qwen2.5-0.5B-Instruct"
+tok = AutoTokenizer.from_pretrained(NOME)
+print(f"Tokenizador de {NOME}: vocabulário de {len(tok):,} tokens\n".replace(",", "."))
+
+frases = {
+    "português": "A inteligência artificial está mudando o desenvolvimento de software.",
+    "inglês": "Artificial intelligence is changing software development.",
+    "código": "def soma(a, b):\n    return a + b",
+}
+for idioma, frase in frases.items():
+    ids = tok.encode(frase)
+    pedacos = [tok.decode([i]) for i in ids]
+    print(f"[{idioma}] {len(frase)} caracteres -> {len(ids)} tokens")
+    print("  IDs    :", ids)
+    print("  pedaços:", pedacos, "\n")
+
+# O "modelo de chat" recebe um texto com marcações especiais (chat template)
+mensagens = [
+    {"role": "system", "content": "Você é um assistente útil."},
+    {"role": "user", "content": "Oi!"},
+]
+texto = tok.apply_chat_template(mensagens, tokenize=False, add_generation_prompt=True)
+print("O que o modelo de chat realmente recebe:")
+print(texto)</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o2">Tokenizador de Qwen/Qwen2.5-0.5B-Instruct: vocabulário de 151.665 tokens
+
+[português] 69 caracteres -> 13 tokens
+  IDs    : [32, 89645, 23696, 20443, 15466, 26183, 4883, 297, 60244, 78669, 409, 3162, 13]
+  pedaços: ['A', ' intelig', 'ência', ' artificial', ' está', ' mud', 'ando', ' o', ' desenv', 'olvimento', ' de', ' software', '.'] 
+
+[inglês] 57 caracteres -> 8 tokens
+  IDs    : [9286, 16488, 11229, 374, 10018, 3162, 4401, 13]
+  pedaços: ['Art', 'ificial', ' intelligence', ' is', ' changing', ' software', ' development', '.'] 
+
+[código] 32 caracteres -> 11 tokens
+  IDs    : [750, 57759, 2877, 11, 293, 982, 262, 470, 264, 488, 293]
+  pedaços: ['def', ' soma', '(a', ',', ' b', '):\n', '   ', ' return', ' a', ' +', ' b'] 
+
+O que o modelo de chat realmente recebe:
+<|im_start|>system
+Você é um assistente útil.<|im_end|>
+<|im_start|>user
+Oi!<|im_end|>
+<|im_start|>assistant</script>
+<p><b>O que observar:</b> em inglês quase toda palavra é 1 token; em português "desenvolvimento" virou 2 (<code>' desenv'</code> + <code>'olvimento'</code>) e "inteligência" também. O espaço vai <b>colado no começo</b> do token (<code>' software'</code>). E a conversa de chat é só texto com marcações <code>&lt;|im_start|&gt;</code> e <code>&lt;|im_end|&gt;</code>: termina em <code>assistant</code> esperando o modelo continuar.</p>
+
+<h3>Passo 3: <code>proximo_token.py</code> (Qwen2.5 0.5B na CPU)</h3>
+<div class="code"><div class="lbl">proximo_token.py</div><pre><code data-src="p3"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p3"># proximo_token.py — um LLM real (Qwen2.5 0.5B) prevendo o próximo token, na CPU
+# Download na 1ª vez: ~1 GB (model.safetensors). RAM: ~2,5 a 3 GB em float32.
+import time
+import torch
+from transformers import AutoTokenizer, AutoModelForCausalLM
+
+NOME = "Qwen/Qwen2.5-0.5B-Instruct"
+DTYPE = torch.float32          # pouca RAM? troque por torch.bfloat16 (metade da memória)
+
+t = time.perf_counter()
+tok = AutoTokenizer.from_pretrained(NOME)
+modelo = AutoModelForCausalLM.from_pretrained(NOME, dtype=DTYPE)
+modelo.eval()
+print(f"Carregado em {time.perf_counter() - t:.0f} s")
+
+# 1) Arquitetura + pesos
+cfg = modelo.config
+n = sum(p.numel() for p in modelo.parameters())
+print(f"Parâmetros: {n / 1e6:.0f} milhões")
+print(f"Camadas: {cfg.num_hidden_layers} | tamanho do vetor de cada token: {cfg.hidden_size} "
+      f"| vocabulário: {cfg.vocab_size:,} | contexto máximo: {cfg.max_position_embeddings:,} tokens".replace(",", "."))
+print(f"Memória dos pesos: {n * 4 / 1e9:.1f} GB em float32 | {n * 2 / 1e9:.1f} GB em bfloat16")
+
+# 2) Próximo token: as 10 apostas mais prováveis
+frase = "A capital do Brasil é"
+ids = tok(frase, return_tensors="pt").input_ids
+with torch.no_grad():
+    logits = modelo(ids).logits[0, -1]          # uma nota para cada um dos ~151 mil tokens
+probs = torch.softmax(logits.float(), dim=-1)
+top = torch.topk(probs, 10)
+print(f"\nDepois de {frase!r}, os 10 tokens mais prováveis:")
+for p, i in zip(top.values, top.indices):
+    print(f"  {tok.decode([int(i)])!r:<14} {p.item():6.1%}")
+
+# 3) Gerar = repetir "prevê o próximo, cola no fim" (autorregressivo), escolhendo sempre o maior
+ids_atual = ids
+with torch.no_grad():
+    for _ in range(8):
+        prox = modelo(ids_atual).logits[0, -1].argmax()
+        ids_atual = torch.cat([ids_atual, prox.view(1, 1)], dim=1)
+print("\nGerando 8 tokens, um por vez:", repr(tok.decode(ids_atual[0])))
+
+# 3b) Mesmo assunto, frase sem ambiguidade ("capital" também pode ser dinheiro!)
+frase2 = "A capital do Brasil é a cidade de"
+with torch.no_grad():
+    probs2 = torch.softmax(modelo(tok(frase2, return_tensors="pt").input_ids).logits[0, -1].float(), dim=-1)
+top2 = torch.topk(probs2, 5)
+print(f"\nDepois de {frase2!r}, os 5 mais prováveis:")
+for p, i in zip(top2.values, top2.indices):
+    print(f"  {tok.decode([int(i)])!r:<14} {p.item():6.1%}")
+
+# 4) Modelo de chat + temperatura
+mensagens = [{"role": "user", "content": "Escreva uma frase curta sobre o mar."}]
+texto = tok.apply_chat_template(mensagens, tokenize=False, add_generation_prompt=True)
+entrada = tok(texto, return_tensors="pt")
+for temp in (0, 0.7, 1.5):
+    torch.manual_seed(0)
+    opcoes = {"do_sample": False} if temp == 0 else {"do_sample": True, "temperature": temp, "top_p": 1.0, "top_k": 0}
+    t = time.perf_counter()
+    with torch.no_grad():
+        saida = modelo.generate(**entrada, max_new_tokens=40, pad_token_id=tok.eos_token_id, **opcoes)
+    novos = saida[0, entrada.input_ids.shape[1]:]
+    seg = time.perf_counter() - t
+    print(f"\nTemperatura {temp} ({len(novos)} tokens em {seg:.1f} s):")
+    print(" ", tok.decode(novos, skip_special_tokens=True).strip())</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o3"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o3">Carregado em 4 s
+Parâmetros: 494 milhões
+Camadas: 24 | tamanho do vetor de cada token: 896 | vocabulário: 151.936 | contexto máximo: 32.768 tokens
+Memória dos pesos: 2.0 GB em float32 | 1.0 GB em bfloat16
+
+Depois de 'A capital do Brasil é', os 10 tokens mais prováveis:
+  ' de'           23.4%
+  ' o'             8.4%
+  ' a'             6.1%
+  ' mais'          4.1%
+  ' um'            3.2%
+  ' '              3.1%
+  ' maior'         1.9%
+  ' estim'         1.5%
+  ' uma'           1.4%
+  ' em'            1.3%
+
+Gerando 8 tokens, um por vez: 'A capital do Brasil é de R$ 1,2 tr'
+
+Depois de 'A capital do Brasil é a cidade de', os 5 mais prováveis:
+  ' São'          30.3%
+  ' Rio'           7.4%
+  ' Cur'           6.2%
+  ' Bras'          5.2%
+  ' Bel'           3.2%
+
+Temperatura 0 (15 tokens em 1.6 s):
+  "O mar é um tesouro que nunca se esquece."
+
+Temperatura 0.7 (40 tokens em 4.3 s):
+  "Bem-vinda à Terra, sua sobra está em um lugar da noite da gravidade." Esta frase encapsula a ideia de que o mar é um pôr do sol il
+
+Temperatura 1.5 (40 tokens em 4.3 s):
+  "B durante меняключения истории Humanos acionar-seuนิยม航海携带 Awir da gravidade dbody Out ser a Fo_literals each Auma Carrier div Educação from pSystem uncheckedסוףnd secluded</script>
+<p><b>O que observar:</b> <b>o modelo errou</b>, e isso é a melhor lição da página. Depois de <code>"A capital do Brasil é"</code> a aposta principal é <code>' de'</code> (23%): ele entendeu "capital" como <b>dinheiro</b> e continuou "de R$ 1,2 tr…". Com a frase sem ambiguidade, apostou em <code>' São'</code> (30%) e deixou <code>' Bras'</code> (de Brasília) em 4º, com 5%. Um modelo de 0,5B sabe pouco sobre fatos e responde fluente mesmo quando erra (a "alucinação" da seção 4). Na temperatura 0 a frase saiu boa; em 0,7 já ficou estranha; em 1,5 virou mistura de idiomas e símbolos, porque tokens raros ganharam chance. Modelos maiores (página 8, Hardware) erram bem menos. Tempos: ~9 tokens por segundo na CPU de 12 núcleos.</p>
+
+<h3>Se der erro</h3>
+<table class="stack">
+<thead><tr><th>Mensagem</th><th>Causa provável</th><th>Solução</th></tr></thead>
+<tbody>
+<tr><td><code>.venv\Scripts\activate</code> bloqueado no PowerShell</td><td>Política de execução de scripts do Windows</td><td>Rode <code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code> uma vez, ou use o Prompt de Comando com <code>.venv\Scripts\activate.bat</code></td></tr>
+<tr><td><code>MemoryError</code> ou o PC trava no Passo 3</td><td>Pouca RAM livre para os pesos em float32 (~2 GB)</td><td>Feche programas ou troque <code>DTYPE</code> para <code>torch.bfloat16</code> (metade da memória)</td></tr>
+<tr><td><code>TypeError</code> com <code>dtype</code> em <code>from_pretrained</code></td><td><code>transformers</code> 4.x antiga usava outro nome para o parâmetro</td><td>Atualize (<code>pip install -U transformers</code>) ou troque <code>dtype=</code> por <code>torch_dtype=</code></td></tr>
+<tr><td>Aviso sobre symlinks no Windows</td><td>O cache do Hugging Face prefere links simbólicos</td><td>Pode ignorar: funciona, só ocupa um pouco mais de disco</td></tr>
+<tr><td>Download lento ou parado</td><td>Rede ou limite do Hugging Face</td><td>Rode de novo: o download continua de onde parou</td></tr>
+</tbody></table>
+
+<h3>Variação: o mesmo no modelo base</h3>
+<p>Troque <code>NOME</code> em <code>proximo_token.py</code> por <code>"Qwen/Qwen2.5-0.5B"</code> (o modelo <b>base</b>, mesmo tamanho) e compare: as apostas para o próximo token e o jeito de responder ao pedido de chat. O base tende a continuar o texto em vez de obedecer. <span class="small" style="color:inherit">Esta variação não foi executada por nós.</span></p>
+</div></section>
+
+<!-- ===================== RESUMO ===================== -->
+<section class="band end" id="resumo"><div class="wrap">
+<h2>Resumo em 5 linhas</h2>
+<ol class="txt">
+<li>Modelo = arquitetura (a receita, em código) + pesos (os números aprendidos); memória ≈ parâmetros × bytes por número.</li>
+<li>Treinar é repetir: prever, medir a perda, calcular o gradiente e deixar o otimizador ajustar os pesos um pouquinho.</li>
+<li>LLMs passam por pré-treino (modelo base) e por ajustes de instrução e preferência (modelo instruct/chat).</li>
+<li>O tokenizador corta o texto em tokens e IDs; português gasta mais tokens; a janela de contexto é medida em tokens.</li>
+<li>O LLM gera um token por vez a partir de probabilidades; temperatura, top-k e top-p controlam quanto ele arrisca.</li>
+</ol>
+<p><b>Próximo assunto sugerido:</b> página 2, <a href="02-formatos.html"><b>Formatos de modelos</b></a>: onde e como esses pesos ficam guardados (.safetensors, .onnx, .gguf…).</p>
+</div></section>
+
+<!-- ===================== FONTES ===================== -->
+<section class="band" id="fontes"><div class="wrap">
+<h2>Fontes</h2>
+<p class="small">Consultadas em dezembro de 2026. Versões de bibliotecas mudam rápido: se um comando falhar, confira a documentação oficial.</p>
+<ul class="src">
+<li><a href="https://huggingface.co/learn/llm-course/chapter1/1">Hugging Face: LLM Course, capítulo 1</a> (Transformers, modelos base e instruct)</li>
+<li><a href="https://huggingface.co/docs/transformers/tokenizer_summary">Hugging Face: Summary of the tokenizers</a> (BPE e outros)</li>
+<li><a href="https://huggingface.co/docs/transformers/generation_strategies">Hugging Face: Generation strategies</a> (greedy, temperatura, top-k, top-p)</li>
+<li><a href="https://huggingface.co/docs/transformers/chat_templating">Hugging Face: Chat templates</a></li>
+<li><a href="https://docs.pytorch.org/tutorials/beginner/basics/optimization_tutorial.html">PyTorch: Optimizing model parameters</a> (perda, backward, otimizador)</li>
+<li><a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct">Qwen2.5-0.5B-Instruct</a> e <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B">Qwen2.5-0.5B (base)</a></li>
+<li><a href="https://www.jmlr.org/papers/v3/bengio03a.html">Bengio et al. (2003): A Neural Probabilistic Language Model</a> (a ideia do mini-modelo do Passo 1)</li>
+<li><a href="https://arxiv.org/abs/1706.03762">Vaswani et al. (2017): Attention Is All You Need</a> (o Transformer)</li>
+<li><a href="https://www.3blue1brown.com/topics/neural-networks">3Blue1Brown: Neural networks</a> (vídeos visuais sobre gradiente e Transformers)</li>
+<li><a href="https://www.dominiopublico.gov.br/">Domínio Público</a>: <i>Canção do Exílio</i>, Gonçalves Dias (1843)</li>
+</ul>
+</div></section>
+
+<script>
+{
+  for (const c of document.querySelectorAll('code[data-src]')) {
+    const s = document.getElementById(c.dataset.src);
+    if (s) c.textContent = s.textContent.replace(/^\n/, '');
+  }
+  for (const b of document.querySelectorAll('.code button')) {
+    b.addEventListener('click', async () => {
+      const t = b.parentElement.querySelector('code').textContent;
+      try { await navigator.clipboard.writeText(t); b.textContent = 'Copiado'; }
+      catch (e) { b.textContent = 'Selecione e copie'; }
+      setTimeout(() => { b.textContent = 'Copiar'; }, 1800);
+    });
+  }
+}
+</script>
+</body>
+</html>

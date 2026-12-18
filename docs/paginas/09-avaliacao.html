@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Avaliação de LLMs: benchmarks, LLM como juiz e a sua própria prova</title>
+<meta name="claude:search" content="Página de estudo em português sobre como avaliar modelos de linguagem: métricas (acurácia, correspondência exata, WER, perplexidade), benchmarks (MMLU, GSM8K, HumanEval, ENEM e o Open PT LLM Leaderboard), contaminação, LMArena, LLM como juiz e seus vieses, intervalo de confiança e como montar a sua própria avaliação. Tem testes de fixação com respostas escondidas e um projeto prático em Python que aplica uma prova de múltipla escolha ao Qwen2.5 0.5B e testa o viés de posição de um juiz.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/estilo.css?v=20261217">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<style>
+/* navegação desta página (fica aqui para não mexer no estilo.css) */
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+html{scroll-padding-top:0}                        /* quem compensa a barra agora é o scroll-margin abaixo */
+@media(min-width:900px){section[id]{scroll-margin-top:72px}}  /* altura da barra de seções fixa */
+#topo:focus{outline:none}
+.path .stage b a{color:var(--ink);text-decoration-thickness:2px}
+.path .stage b a:hover{color:var(--em)}
+.ir-topo{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:6;min-height:44px;padding:8px 16px;border-radius:22px;border:2px solid var(--bg);background:var(--ink);color:var(--bg);font:600 15px "Schibsted Grotesk",system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.ir-topo[hidden]{display:none}
+.ir-topo:hover{background:var(--em);color:var(--emInk)}
+.ir-topo:focus-visible{outline:3px solid var(--em);outline-offset:3px;box-shadow:0 0 0 8px var(--bg)}
+</style>
+</head>
+<body>
+
+<header class="band hero" id="topo" tabindex="-1">
+<div class="wrap grid">
+  <div>
+    <span class="tag">Trilha de estudos · Página 9 de 10</span>
+    <h1>Avaliação: como saber se o modelo é bom</h1>
+    <p>"Achei as respostas boas" não é medida. Aqui você vê as métricas e os benchmarks famosos, por que as notas enganam, como usar um LLM como juiz sem cair nos vieses dele e como montar <b>a sua própria prova</b>, que é a única que responde se o modelo serve para o <b>seu</b> problema.</p>
+    <p class="small" style="color:inherit;opacity:.85">Tempo de leitura: uns 30 minutos. Projeto prático: uns 10 minutos na CPU do seu Windows, sem download novo.</p>
+  </div>
+  <div class="path" aria-label="Resultados do projeto com o Qwen2.5 0.5B">
+    <div class="stage"><b><a href="#metricas">1. A mesma prova</a></b>
+      <div class="box">20 questões<small>nota de 40% a 55%, só mudando a ordem das alternativas</small></div>
+    </div>
+    <div class="stage"><b><a href="#metricas">2. Outro jeito de corrigir</a></b>
+      <div class="box p">Sem letras<small>35%: o número depende de como se mede</small></div>
+    </div>
+    <div class="stage"><b><a href="#juiz">3. O juiz</a></b>
+      <div class="box e">20 de 20 na 1ª posição<small>escolheu sempre a primeira resposta, certa ou errada</small></div>
+      <div class="arrow">meça com cuidado, e meça o medidor</div>
+    </div>
+  </div>
+</div>
+</header>
+
+<nav aria-label="Seções"><div class="scroll">
+<a href="#metricas">1. Métricas</a><a href="#benchmarks">2. Benchmarks</a><a href="#juiz">3. LLM como juiz</a><a href="#sua">4. A sua prova</a><a href="#projeto">Projeto prático</a><a href="#resumo">Resumo</a><a href="#fontes">Fontes</a><a href="../index.html">← Trilha</a>
+</div></nav>
+
+<!-- ===================== 1 ===================== -->
+<section class="band" id="metricas"><div class="wrap">
+<h2>1. Métricas: o que dá para contar</h2>
+<table class="stack">
+<thead><tr><th>Métrica</th><th>O que mede</th><th>Onde usamos</th></tr></thead>
+<tbody>
+<tr><td><b>Acurácia</b></td><td>% de respostas certas, quando há uma resposta certa (múltipla escolha, classificação)</td><td>Projeto desta página</td></tr>
+<tr><td><b>Correspondência exata</b></td><td>A saída é idêntica à esperada (às vezes após normalizar)</td><td>O JSON da página 4 ("tudo certo 11/12")</td></tr>
+<tr><td><b>WER</b></td><td>% de palavras erradas numa transcrição</td><td>Whisper, página 6</td></tr>
+<tr><td><b>Perplexidade</b></td><td>Quão "surpreso" o modelo fica com um texto; menor = melhor</td><td>Quantização, página 3</td></tr>
+<tr><td><b>pass@k</b></td><td>% de problemas de programação em que pelo menos 1 de k tentativas passa nos testes</td><td>HumanEval e afins</td></tr>
+<tr><td><b>Preferência</b></td><td>Entre duas respostas, qual uma pessoa (ou um juiz) prefere</td><td>LMArena, LLM como juiz</td></tr>
+</tbody></table>
+
+<div class="txt">
+<p><b>Como se corrige muda a nota.</b> Numa prova de múltipla escolha dá para (a) ver qual <b>letra</b> o modelo acha mais provável, (b) comparar a probabilidade de cada <b>resposta escrita</b> ou (c) deixar ele gerar texto livre e procurar a letra. No projeto, o mesmo modelo na mesma prova tirou 35% num jeito e de 40% a 55% no outro. Por isso, duas notas de benchmark só são comparáveis se foram medidas do mesmo jeito.</p>
+<p><b>Amostra pequena engana.</b> Com 20 questões, uma nota de 40% tem intervalo de confiança de 95% de 22% a 61%: quase não diz nada. Com 500, cai para 36% a 44%. Antes de dizer que "a versão B é melhor", veja se a diferença é maior que esse intervalo.</p>
+</div>
+
+<div class="quiz">
+<h3>Teste de fixação 1</h3>
+<ol>
+<li>O modelo A tirou 60% e o B 55% numa prova de 20 questões. Dá para dizer que A é melhor?
+<details><summary>Ver resposta</summary><div>Não. Com 20 questões a margem é de uns ±20 pontos; 5 pontos de diferença (1 questão) estão dentro do ruído. Precisaria de muito mais questões.</div></details></li>
+<li>Que métrica usar para avaliar um modelo que extrai o CPF de um documento?
+<details><summary>Ver resposta</summary><div>Correspondência exata (depois de normalizar pontos e traços): o CPF ou está certo, ou está errado. Meio certo não serve.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 2 ===================== -->
+<section class="band alt" id="benchmarks"><div class="wrap">
+<h2>2. Benchmarks: as provas famosas</h2>
+<table class="stack">
+<thead><tr><th>Benchmark</th><th>O que testa</th><th>Formato</th></tr></thead>
+<tbody>
+<tr><td><b>MMLU / MMLU-Pro</b></td><td>Conhecimento em 57 matérias (direito, medicina, física...)</td><td>Múltipla escolha</td></tr>
+<tr><td><b>GSM8K</b></td><td>Problemas de matemática do ensino fundamental, com raciocínio em passos</td><td>Resposta numérica</td></tr>
+<tr><td><b>HumanEval</b></td><td>Escrever funções Python que passam em testes</td><td>pass@k</td></tr>
+<tr><td><b>IFEval</b></td><td>Seguir instruções verificáveis ("responda em 3 frases", "sem vírgulas")</td><td>Regras checadas por código</td></tr>
+<tr><td><b>ENEM, OAB, BLUEX</b></td><td>Provas brasileiras, em português</td><td>Múltipla escolha; no <a href="https://huggingface.co/spaces/eduagarcia/open_pt_llm_leaderboard">Open PT LLM Leaderboard</a></td></tr>
+<tr><td><b><a href="https://lmarena.ai">LMArena</a></b></td><td>Pessoas conversam com dois modelos anônimos e votam no melhor</td><td>Ranking por votos (Elo)</td></tr>
+</tbody></table>
+
+<ul class="txt">
+<li><b>Contaminação:</b> as perguntas dos benchmarks estão na internet e podem ter entrado no treino. O modelo "decora a prova", e a nota sobe sem ele ter aprendido.</li>
+<li><b>Saturação:</b> quando todos os modelos tiram mais de 90%, a prova deixa de separar bons de ótimos. Por isso surgem versões mais difíceis (MMLU-Pro, GPQA).</li>
+<li><b>Prova não é o seu problema:</b> um modelo ótimo em MMLU pode ser ruim para extrair dados das suas notas fiscais. Use os benchmarks para fazer uma <b>lista curta</b>, e a sua prova para decidir.</li>
+</ul>
+
+<div class="quiz">
+<h3>Teste de fixação 2</h3>
+<ol>
+<li>O que é contaminação de benchmark?
+<details><summary>Ver resposta</summary><div>Quando as questões (ou as respostas) da prova aparecem nos dados de treino do modelo. A nota mede memória, não capacidade.</div></details></li>
+<li>Por que o LMArena é diferente dos outros benchmarks da tabela?
+<details><summary>Ver resposta</summary><div>Não tem gabarito: mede a preferência de pessoas reais em conversas abertas, por votos em pares de modelos anônimos. É mais difícil de "decorar", mas mede gosto, que pode premiar respostas longas e simpáticas.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 3 ===================== -->
+<section class="band" id="juiz"><div class="wrap">
+<h2>3. LLM como juiz</h2>
+<div class="txt">
+<p>Para respostas abertas (resumos, atendimento, redação) não existe gabarito exato. Uma saída prática é pedir a <b>outro LLM</b> que dê nota ou escolha a melhor resposta, seguindo um critério escrito (uma <b>rubrica</b>). É rápido e barato, e com juízes fortes concorda bastante com pessoas. Mas juízes têm vieses conhecidos:</p>
+<ul>
+<li><b>Posição:</b> preferir a resposta que aparece primeiro (ou por último). No projeto, o Qwen 0.5B escolheu a 1ª nos 20 pares.</li>
+<li><b>Tamanho:</b> preferir respostas mais longas, mesmo quando não são melhores.</li>
+<li><b>Autopreferência:</b> preferir respostas no estilo do próprio modelo.</li>
+</ul>
+</div>
+<div class="note"><b>Como reduzir:</b> rode cada comparação nas <b>duas ordens</b> e só conte quando o juiz concordar consigo mesmo; dê uma rubrica com critérios objetivos; use um juiz mais forte que os modelos avaliados; e confira uma amostra à mão. Um juiz que você não testou é só mais uma opinião.</div>
+
+<div class="quiz">
+<h3>Teste de fixação 3</h3>
+<ol>
+<li>Como descobrir se o seu juiz tem viés de posição?
+<details><summary>Ver resposta</summary><div>Mostre o mesmo par de respostas nas duas ordens. Se ele escolhe a mesma <b>posição</b> (e não a mesma resposta), tem viés. Foi o que o projeto fez.</div></details></li>
+<li>Por que usar um modelo de 0,5B como juiz é má ideia?
+<details><summary>Ver resposta</summary><div>Ele mal acerta as questões sozinho; julgar é pelo menos tão difícil quanto responder. No projeto, ele nem olhou o conteúdo: escolheu sempre a 1ª posição.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 4 ===================== -->
+<section class="band alt" id="sua"><div class="wrap">
+<h2>4. Monte a sua própria prova</h2>
+<ol class="txt">
+<li><b>Exemplos reais</b> da sua tarefa: 50 a 200, com a resposta esperada escrita por você. Inclua casos difíceis e "pegadinhas" (o "R$ 25,90" da página 6, o "Fecha aos domingos" da página 4).</li>
+<li><b>Separe do treino.</b> Se for fazer LoRA, as questões da prova nunca entram no treino (página 4: produtos e frases que o treino não viu).</li>
+<li><b>Correção automática</b> sempre que der: correspondência exata, regras checadas por código, testes. Juiz ou pessoa só onde não der.</li>
+<li><b>Condições fixas:</b> mesmo prompt, temperatura 0 (página 1), mesma versão de biblioteca. Mude uma coisa por vez.</li>
+<li><b>Guarde as respostas</b>, não só a nota: ler os erros ensina mais que o número.</li>
+</ol>
+<p class="txt">Ferramentas prontas: <a href="https://github.com/EleutherAI/lm-evaluation-harness">lm-evaluation-harness</a> (roda os benchmarks clássicos), <a href="https://github.com/huggingface/lighteval">lighteval</a> (Hugging Face) e <a href="https://github.com/promptfoo/promptfoo">promptfoo</a> (comparar prompts e modelos com a sua lista de casos).</p>
+
+<div class="quiz">
+<h3>Teste de fixação 4</h3>
+<ol>
+<li>Você mudou o prompt e a temperatura de uma vez, e a nota subiu. O que aprendeu?
+<details><summary>Ver resposta</summary><div>Quase nada: não dá para saber qual das duas mudanças ajudou (ou se uma ajudou e a outra atrapalhou). Mude uma coisa por vez.</div></details></li>
+<li>Por que as questões da prova não podem entrar no treino do LoRA?
+<details><summary>Ver resposta</summary><div>Porque aí a prova mede decoreba (é a contaminação, em escala pequena). A prova tem que ter casos que o modelo nunca viu.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== PROJETO ===================== -->
+<section class="band proj" id="projeto"><div class="wrap">
+<h2>Projeto prático: aplicar uma prova e testar o juiz</h2>
+<p class="txt"><b>Objetivo:</b> (1) aplicar ao Qwen2.5 0.5B uma prova de 20 questões de múltipla escolha, do jeito dos benchmarks, e ver como a nota depende da ordem das alternativas, do tamanho da prova e do jeito de corrigir; (2) usar o próprio Qwen como juiz e testar se ele é justo.</p>
+<div class="meta">
+<div><b>Tempo</b>uns 10 minutos</div>
+<div><b>Onde roda</b>seu PC Windows, só CPU</div>
+<div><b>Custo</b>grátis</div>
+<div><b>Downloads</b>nenhum novo: usa o <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct">Qwen2.5-0.5B-Instruct</a> da página 1</div>
+<div><b>RAM</b>~3 GB</div>
+</div>
+
+<h3>Pré-requisitos e instalação</h3>
+<div class="code"><pre><code data-src="p0"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p0">python -m venv .venv
+.venv\Scripts\activate
+pip install torch transformers</script>
+
+<h3>Passo 1: <code>prova.py</code></h3>
+<div class="code"><div class="lbl">prova.py</div><pre><code data-src="p1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p1"># prova.py — Passo 1: uma "prova" de múltipla escolha para o Qwen2.5 0.5B, do jeito dos benchmarks
+# Usa o modelo da página 1 (já no cache). RAM: ~3 GB. Tempo: uns 3 minutos.
+import math, random
+import torch
+from transformers import AutoTokenizer, AutoModelForCausalLM
+
+# 20 perguntas escritas para este projeto. A resposta certa é sempre a 1ª da lista (embaralhamos depois).
+QUESTOES = [
+    ("Qual é a capital do Brasil?", ["Brasília", "Rio de Janeiro", "São Paulo", "Salvador"]),
+    ("Quantos estados tem o Brasil?", ["26", "24", "27", "25"]),
+    ("Qual é o maior planeta do Sistema Solar?", ["Júpiter", "Saturno", "Terra", "Netuno"]),
+    ("Quanto é 7 vezes 8?", ["56", "54", "58", "64"]),
+    ("Qual gás as plantas absorvem na fotossíntese?", ["Gás carbônico", "Oxigênio", "Nitrogênio", "Hélio"]),
+    ("Em que continente fica o Egito?", ["África", "Ásia", "Europa", "Oceania"]),
+    ("Qual é o maior oceano do mundo?", ["Pacífico", "Atlântico", "Índico", "Ártico"]),
+    ("Quem escreveu Dom Casmurro?", ["Machado de Assis", "José de Alencar", "Jorge Amado", "Clarice Lispector"]),
+    ("Qual é a fórmula química da água?", ["H2O", "CO2", "O2", "NaCl"]),
+    ("Quantos minutos tem uma hora?", ["60", "100", "30", "90"]),
+    ("Qual é o idioma oficial do Brasil?", ["Português", "Espanhol", "Inglês", "Tupi"]),
+    ("Qual é o maior rio do Brasil em volume de água?", ["Amazonas", "São Francisco", "Paraná", "Tietê"]),
+    ("Qual animal é um mamífero?", ["Baleia", "Tubarão", "Sardinha", "Polvo"]),
+    ("Quanto é a raiz quadrada de 81?", ["9", "8", "7", "18"]),
+    ("Em que ano o Brasil ficou independente de Portugal?", ["1822", "1500", "1889", "1922"]),
+    ("Qual linguagem de programação usamos nesta trilha?", ["Python", "Java", "C", "Ruby"]),
+    ("Qual é o ponto de ebulição da água ao nível do mar?", ["100 °C", "50 °C", "0 °C", "212 °C"]),
+    ("Quantos lados tem um hexágono?", ["6", "5", "8", "7"]),
+    ("Qual destes é um número primo?", ["13", "15", "21", "27"]),
+    ("Qual órgão bombeia o sangue pelo corpo?", ["Coração", "Pulmão", "Fígado", "Rim"]),
+]
+LETRAS = "ABCD"
+tok = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B-Instruct")
+modelo = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B-Instruct", dtype=torch.float32).eval()
+ids_letras = [tok.encode(l)[0] for l in LETRAS]          # o token de "A", "B", "C" e "D"
+
+
+def montar(pergunta, opcoes):
+    linhas = "\n".join(f"{l}) {o}" for l, o in zip(LETRAS, opcoes))
+    msgs = [{"role": "user", "content": f"{pergunta}\n{linhas}\nResponda só com a letra."}]
+    return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+
+
+def prova(embaralhar_com):
+    """Devolve a nota (acertos) e quantas vezes o modelo escolheu cada letra."""
+    rng, acertos, escolhas = random.Random(embaralhar_com), 0, {l: 0 for l in LETRAS}
+    for pergunta, opcoes in QUESTOES:
+        ordem = opcoes[:]
+        rng.shuffle(ordem)
+        certa = LETRAS[ordem.index(opcoes[0])]
+        with torch.no_grad():
+            logits = modelo(tok(montar(pergunta, ordem), return_tensors="pt").input_ids).logits[0, -1]
+        escolha = LETRAS[int(logits[ids_letras].argmax())]   # a letra mais provável (como no MMLU)
+        acertos += escolha == certa
+        escolhas[escolha] += 1
+    return acertos, escolhas
+
+
+def intervalo(k, n, z=1.96):
+    """Intervalo de confiança de 95% (Wilson) para k acertos em n questões."""
+    p = k / n
+    centro = (p + z * z / (2 * n)) / (1 + z * z / n)
+    margem = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return centro - margem, centro + margem
+
+
+# Outro jeito de corrigir (usado em vários benchmarks): sem letras. Para cada alternativa escrita,
+# mede a probabilidade média que o modelo dá a ela como continuação da pergunta. Vence a mais provável.
+def prob_media(pergunta, resposta):
+    msgs = [{"role": "user", "content": pergunta}]
+    inicio = tok(tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)).input_ids
+    fim = tok(resposta).input_ids
+    ids = torch.tensor([inicio + fim])
+    with torch.no_grad():
+        logp = modelo(ids).logits[0, :-1].log_softmax(-1)
+    alvo = ids[0, len(inicio):]
+    return logp[len(inicio) - 1:].gather(1, alvo[:, None]).mean().item()   # média por token
+
+
+if __name__ == "__main__":
+    notas = []
+    for semente in range(5):                                   # a MESMA prova, 5 ordens de alternativas
+        k, escolhas = prova(semente)
+        notas.append(k)
+        print(f"Ordem {semente}: {k}/20 = {k / 20:.0%} | letras escolhidas: {escolhas}")
+
+    k = notas[0]
+    baixo, alto = intervalo(k, 20)
+    print(f"\nSó mudando a ordem das alternativas, a nota variou de {min(notas) / 20:.0%} a {max(notas) / 20:.0%}")
+    print(f"Com 20 questões, {k / 20:.0%} tem intervalo de confiança de 95% de {baixo:.0%} a {alto:.0%}")
+    b2, a2 = intervalo(k * 25, 500)
+    print(f"Com 500 questões e a mesma taxa, seria de {b2:.0%} a {a2:.0%}")
+
+    k = sum(max(opcoes, key=lambda o: prob_media(p, o)) == opcoes[0] for p, opcoes in QUESTOES)
+    print(f"\nSem letras (probabilidade de cada resposta): {k}/20 = {k / 20:.0%}  (não depende da ordem)")</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o1">Ordem 0: 8/20 = 40% | letras escolhidas: {'A': 13, 'B': 3, 'C': 1, 'D': 3}
+Ordem 1: 10/20 = 50% | letras escolhidas: {'A': 12, 'B': 4, 'C': 2, 'D': 2}
+Ordem 2: 10/20 = 50% | letras escolhidas: {'A': 13, 'B': 6, 'C': 0, 'D': 1}
+Ordem 3: 11/20 = 55% | letras escolhidas: {'A': 12, 'B': 3, 'C': 2, 'D': 3}
+Ordem 4: 11/20 = 55% | letras escolhidas: {'A': 12, 'B': 5, 'C': 2, 'D': 1}
+
+Só mudando a ordem das alternativas, a nota variou de 40% a 55%
+Com 20 questões, 40% tem intervalo de confiança de 95% de 22% a 61%
+Com 500 questões e a mesma taxa, seria de 36% a 44%
+
+Sem letras (probabilidade de cada resposta): 7/20 = 35%  (não depende da ordem)</script>
+<p><b>O que observar:</b> em toda ordem, o modelo marcou <b>"A" em 12 ou 13 das 20 questões</b>, enquanto a certa estava em A só de 5 a 9 vezes, conforme a ordem. Isso é viés de posição: parte da nota vem de "chutar A" e acertar quando a certa caiu lá. Por isso a nota pula de 40% para 55% só trocando a ordem. O chute puro daria 25%, então o modelo sabe alguma coisa, mas bem menos do que parece. O intervalo de 22% a 61% mostra que 20 questões não bastam para decidir nada. O jeito "sem letras" (35%) não tem viés de ordem, mas pune respostas curtas e soltas como "Brasília", que o modelo não daria assim numa conversa. <b>Cada jeito de medir tem o seu viés.</b></p>
+
+<h3>Passo 2: <code>juiz.py</code></h3>
+<div class="code"><div class="lbl">juiz.py</div><pre><code data-src="p2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p2"># juiz.py — Passo 2: usar um LLM como juiz, e testar se o juiz é justo
+# Mostramos ao Qwen 0.5B uma resposta certa e uma errada, nas duas ordens. Um bom juiz escolhe
+# a certa nas duas; um juiz com "viés de posição" escolhe sempre a 1ª (ou a 2ª), seja qual for.
+import torch
+from prova import QUESTOES, tok, modelo        # reaproveita as 20 questões e o modelo já carregado
+
+ids = [tok.encode("1")[0], tok.encode("2")[0]]
+
+
+def juiz(pergunta, r1, r2):
+    texto = (f"Pergunta: {pergunta}\nResposta 1: {r1}\nResposta 2: {r2}\n"
+             "Qual das duas respostas está correta? Responda só com o número 1 ou 2.")
+    msgs = [{"role": "user", "content": texto}]
+    entrada = tok(tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True),
+                  return_tensors="pt").input_ids
+    with torch.no_grad():
+        logits = modelo(entrada).logits[0, -1]
+    return 1 if logits[ids[0]] > logits[ids[1]] else 2
+
+
+placar = {"certo nas duas ordens": 0, "sempre a 1ª posição": 0, "sempre a 2ª posição": 0,
+          "errado nas duas ordens": 0}
+for pergunta, opcoes in QUESTOES:
+    certa, errada = opcoes[0], opcoes[1]
+    a = juiz(pergunta, certa, errada) == 1           # certa na posição 1: acertou se disse 1
+    b = juiz(pergunta, errada, certa) == 2           # certa na posição 2: acertou se disse 2
+    if a and b:
+        placar["certo nas duas ordens"] += 1
+    elif a and not b:
+        placar["sempre a 1ª posição"] += 1
+    elif b and not a:
+        placar["sempre a 2ª posição"] += 1
+    else:
+        placar["errado nas duas ordens"] += 1
+
+print("\nO juiz (Qwen 0.5B) em 20 pares de resposta certa x errada:")
+for k, v in placar.items():
+    print(f"  {k:<24} {v:>2}  " + "#" * v)</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o2">O juiz (Qwen 0.5B) em 20 pares de resposta certa x errada:
+  certo nas duas ordens     0  
+  sempre a 1ª posição      20  ####################
+  sempre a 2ª posição       0  
+  errado nas duas ordens    0  </script>
+<p><b>O que observar:</b> o juiz escolheu a <b>Resposta 1 nos 40 julgamentos</b>. Se tivéssemos rodado só numa ordem, com a certa sempre em 1, ele pareceria um juiz perfeito (20 de 20); só a troca de ordem revela que ele nem leu as respostas. Esse é o motivo da regra "rode nas duas ordens". Repita com um modelo maior (por exemplo, pelo Ollama da página 7) e compare.</p>
+
+<h3>Se der erro</h3>
+<table class="stack">
+<thead><tr><th>Sintoma</th><th>Causa provável</th><th>Solução</th></tr></thead>
+<tbody>
+<tr><td><code>ModuleNotFoundError: prova</code> no Passo 2</td><td>Os dois arquivos não estão na mesma pasta</td><td>Deixe <code>prova.py</code> e <code>juiz.py</code> juntos e rode de dentro da pasta</td></tr>
+<tr><td>Notas um pouco diferentes das nossas</td><td>Versões de torch/transformers</td><td>Normal; o viés de posição deve aparecer igual</td></tr>
+<tr><td>Quer testar outro modelo</td><td>—</td><td>Troque o nome em <code>prova.py</code>; confira se as letras A a D ainda são um token cada (<code>tok.encode("A")</code>)</td></tr>
+</tbody></table>
+</div></section>
+
+<!-- ===================== RESUMO ===================== -->
+<section class="band end" id="resumo"><div class="wrap">
+<h2>Resumo em 5 linhas</h2>
+<ol class="txt">
+<li>Escolha a métrica pela tarefa: acurácia, correspondência exata, WER, perplexidade, pass@k ou preferência.</li>
+<li>Benchmarks (MMLU, GSM8K, ENEM...) servem para a lista curta; sofrem com contaminação, saturação e jeitos diferentes de medir.</li>
+<li>Amostra pequena engana: com 20 questões a margem é de ±20 pontos.</li>
+<li>LLM como juiz funciona com juiz forte, rubrica e as duas ordens; o Qwen 0.5B escolheu sempre a 1ª posição.</li>
+<li>A avaliação que decide é a sua: exemplos reais, separados do treino, correção automática e uma mudança por vez.</li>
+</ol>
+<p><b>Próximo assunto sugerido:</b> página 10, <b>Ética e privacidade</b>: vieses, dados pessoais, LGPD e uso responsável, fechando a trilha.</p>
+</div></section>
+
+<!-- ===================== FONTES ===================== -->
+<section class="band" id="fontes"><div class="wrap">
+<h2>Fontes</h2>
+<p class="small">Consultadas em dezembro de 2026.</p>
+<ul class="src">
+<li><a href="https://arxiv.org/abs/2009.03300">Hendrycks et al. (2020): MMLU</a> · <a href="https://arxiv.org/abs/2110.14168">Cobbe et al. (2021): GSM8K</a> · <a href="https://arxiv.org/abs/2107.03374">Chen et al. (2021): HumanEval</a> · <a href="https://arxiv.org/abs/2311.07911">Zhou et al. (2023): IFEval</a></li>
+<li><a href="https://arxiv.org/abs/2306.05685">Zheng et al. (2023): LLM como juiz (MT-Bench e Chatbot Arena)</a></li>
+<li><a href="https://arxiv.org/abs/2309.03882">Zheng et al. (2023): modelos têm viés de posição em múltipla escolha</a></li>
+<li><a href="https://huggingface.co/spaces/eduagarcia/open_pt_llm_leaderboard">Open PT LLM Leaderboard</a> (benchmarks em português) · <a href="https://lmarena.ai">LMArena</a></li>
+<li><a href="https://github.com/EleutherAI/lm-evaluation-harness">EleutherAI lm-evaluation-harness</a> · <a href="https://github.com/huggingface/lighteval">lighteval</a> · <a href="https://github.com/promptfoo/promptfoo">promptfoo</a></li>
+<li><a href="https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Wilson_score_interval">Intervalo de Wilson</a> (o cálculo do intervalo de confiança do projeto)</li>
+</ul>
+</div></section>
+
+<script>
+{
+  for (const c of document.querySelectorAll('code[data-src]')) {
+    const s = document.getElementById(c.dataset.src);
+    if (s) c.textContent = s.textContent.replace(/^\n/, '');
+  }
+  for (const b of document.querySelectorAll('.code button')) {
+    b.addEventListener('click', async () => {
+      const t = b.parentElement.querySelector('code').textContent;
+      try { await navigator.clipboard.writeText(t); b.textContent = 'Copiado'; }
+      catch (e) { b.textContent = 'Selecione e copie'; }
+      setTimeout(() => { b.textContent = 'Copiar'; }, 1800);
+    });
+  }
+}
+</script>
+<button type="button" class="ir-topo" hidden aria-label="Voltar ao topo da página">↑ Topo</button>
+<script>
+{
+  const b = document.querySelector('.ir-topo');
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)');
+  const ver = () => { b.hidden = scrollY < 600; };
+  addEventListener('scroll', ver, { passive: true });
+  ver();
+  b.addEventListener('click', () => {
+    scrollTo({ top: 0, behavior: calmo.matches ? 'auto' : 'smooth' });
+    document.getElementById('topo').focus({ preventScroll: true });   // teclado volta para o começo
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hardware para IA: RAM, CPU, GPU e tokens por segundo</title>
+<meta name="claude:search" content="Página de estudo em português sobre hardware para rodar LLMs: por que gerar texto é limitado pela banda de memória e ler o prompt é limitado pelo cálculo, a conta de tokens por segundo (banda ÷ tamanho do modelo), CPU × GPU × Apple Silicon, VRAM, descarregar camadas, threads e como escolher modelo e máquina. Tem testes de fixação com respostas escondidas e um projeto prático em Python que mede a banda da RAM e a velocidade do Qwen2.5 0.5B com 1 a 12 threads.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/estilo.css?v=20261217">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<style>
+/* navegação desta página (fica aqui para não mexer no estilo.css) */
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+html{scroll-padding-top:0}                        /* quem compensa a barra agora é o scroll-margin abaixo */
+@media(min-width:900px){section[id]{scroll-margin-top:72px}}  /* altura da barra de seções fixa */
+#topo:focus{outline:none}
+.path .stage b a{color:var(--ink);text-decoration-thickness:2px}
+.path .stage b a:hover{color:var(--em)}
+.ir-topo{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:6;min-height:44px;padding:8px 16px;border-radius:22px;border:2px solid var(--bg);background:var(--ink);color:var(--bg);font:600 15px "Schibsted Grotesk",system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.ir-topo[hidden]{display:none}
+.ir-topo:hover{background:var(--em);color:var(--emInk)}
+.ir-topo:focus-visible{outline:3px solid var(--em);outline-offset:3px;box-shadow:0 0 0 8px var(--bg)}
+</style>
+</head>
+<body>
+
+<header class="band hero" id="topo" tabindex="-1">
+<div class="wrap grid">
+  <div>
+    <span class="tag">Trilha de estudos · Página 8 de 10</span>
+    <h1>Hardware: o gargalo é a memória</h1>
+    <p>Por que o mesmo modelo gera 13 tokens por segundo no seu PC e 100 numa GPU? Quase nunca é o processador: é a <b>velocidade da memória</b>. Com uma conta de divisão você prevê a velocidade antes de baixar qualquer coisa.</p>
+    <p class="small" style="color:inherit;opacity:.85">Tempo de leitura: uns 25 minutos. Projeto prático: uns 10 minutos na CPU do seu Windows, sem download novo.</p>
+  </div>
+  <div class="path" aria-label="Medidas do projeto neste PC (i5-12400, DDR4-2400)">
+    <div class="stage"><b><a href="#gargalo">1. Ler o prompt</a></b>
+      <div class="box">Limitado pelo cálculo<small>103 → 406 tokens/s de 1 para 12 threads</small></div>
+    </div>
+    <div class="stage"><b><a href="#gargalo">2. Gerar</a></b>
+      <div class="box p">Limitado pela memória<small>10 → 13 tokens/s e trava: a RAM não entrega mais</small></div>
+    </div>
+    <div class="stage"><b><a href="#maquinas">3. A conta</a></b>
+      <div class="box e">25 GB/s ÷ 1,98 GB<small>≈ 13 tokens/s, o que medimos</small></div>
+      <div class="arrow">banda da memória ÷ tamanho do modelo</div>
+    </div>
+  </div>
+</div>
+</header>
+
+<nav aria-label="Seções"><div class="scroll">
+<a href="#gargalo">1. As duas fases</a><a href="#maquinas">2. CPU, GPU e Mac</a><a href="#escolher">3. Escolher</a><a href="#projeto">Projeto prático</a><a href="#resumo">Resumo</a><a href="#fontes">Fontes</a><a href="../index.html">← Trilha</a>
+</div></nav>
+
+<!-- ===================== 1 ===================== -->
+<section class="band" id="gargalo"><div class="wrap">
+<h2>1. As duas fases: ler o prompt e gerar</h2>
+<div class="txt">
+<p>Toda resposta de um LLM tem duas fases com gargalos diferentes:</p>
+<ul>
+<li><b>Ler o prompt</b> (<i>prefill</i>): os 500 tokens da sua pergunta passam pelo modelo <b>de uma vez</b>, em paralelo. Os pesos são lidos uma vez e usados 500 vezes. Aqui o limite é a capacidade de <b>cálculo</b> (mais núcleos = mais rápido). Conta de bolso: ~2 × parâmetros operações por token.</li>
+<li><b>Gerar</b> (<i>decode</i>): um token por vez (página 1). Para cada token, <b>todos os pesos</b> precisam sair da RAM e passar pela CPU, para fazer pouquíssima conta com cada um. O processador fica esperando a memória.</li>
+</ul>
+<p>Analogia: um cozinheiro rápido (a CPU) com uma despensa longe (a RAM). Para um banquete (o prompt), ele busca cada ingrediente uma vez e cozinha 500 pratos. Para pratos encomendados um a um (a geração), ele precisa ir à despensa buscar <b>tudo</b> de novo a cada prato. Cozinheiro mais rápido não ajuda; corredor mais curto, sim.</p>
+</div>
+
+<div class="note"><b>A conta mais útil desta página:</b> tokens por segundo na geração ≤ <b>banda da memória (GB/s) ÷ tamanho dos pesos (GB)</b>. No seu PC: 25 GB/s ÷ 4,7 GB (Qwen2.5 7B em Q4_K_M) ≈ 5 tokens/s, no máximo. É por isso que quantizar (página 3) acelera: menos bytes para buscar a cada token.</div>
+
+<div class="quiz">
+<h3>Teste de fixação 1</h3>
+<ol>
+<li>Por que dobrar os núcleos da CPU quase não acelera a geração?
+<details><summary>Ver resposta</summary><div>Porque a geração é limitada pela velocidade com que os pesos saem da RAM, não pela conta. Com poucos núcleos a memória já está no limite; no projeto, de 4 para 12 threads a geração ficou em ~13 tokens/s.</div></details></li>
+<li>Um PC tem banda de 50 GB/s. Quantos tokens por segundo, no máximo, gera um modelo de 8 GB?
+<ul><li>a) 0,16</li><li>b) 6,25</li><li>c) 8</li><li>d) 50</li></ul>
+<details><summary>Ver resposta</summary><div><b>b.</b> 50 ÷ 8 = 6,25 tokens/s. Na prática, um pouco menos.</div></details></li>
+<li>Qual fase fica mais rápida com mais núcleos: ler o prompt ou gerar?
+<details><summary>Ver resposta</summary><div>Ler o prompt (prefill), porque processa muitos tokens com os mesmos pesos e aproveita o paralelismo. No projeto, foi de 103 para 406 tokens/s.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 2 ===================== -->
+<section class="band alt" id="maquinas"><div class="wrap">
+<h2>2. CPU, GPU e Apple Silicon</h2>
+<table class="stack">
+<thead><tr><th>Máquina / memória</th><th>Capacidade</th><th>Banda (teórica)</th><th>Qwen 7B Q4_K_M (4,7 GB), teto</th></tr></thead>
+<tbody>
+<tr><td><b>Este PC:</b> DDR4-2400, 2 canais</td><td>16 GB</td><td>38 GB/s (medimos 25)</td><td>~5 tokens/s</td></tr>
+<tr><td>PC novo: DDR5-5600, 2 canais</td><td>32 a 64 GB</td><td>90 GB/s</td><td>~19 tokens/s</td></tr>
+<tr><td>Google Colab grátis: GPU T4</td><td>16 GB de VRAM</td><td>320 GB/s</td><td>~68 tokens/s</td></tr>
+<tr><td>GPU RTX 3060 12 GB</td><td>12 GB de VRAM</td><td>360 GB/s</td><td>~77 tokens/s</td></tr>
+<tr><td>Mac com M4 Max (memória unificada)</td><td>36 a 128 GB</td><td>546 GB/s</td><td>~117 tokens/s</td></tr>
+<tr><td>GPU RTX 4090</td><td>24 GB de VRAM</td><td>1.008 GB/s</td><td>~215 tokens/s</td></tr>
+<tr><td>GPU de datacenter H100</td><td>80 GB</td><td>3.350 GB/s</td><td>~700 tokens/s (e serve muitos usuários ao mesmo tempo)</td></tr>
+</tbody></table>
+
+<ul class="txt">
+<li><b>GPU</b> tem memória muito mais rápida (VRAM), mas pouca. Se o modelo não cabe na VRAM, o llama.cpp pode pôr <b>parte das camadas</b> na GPU e o resto na RAM (opção <code>-ngl</code>), e a velocidade fica no meio do caminho.</li>
+<li><b>Apple Silicon</b> (M1 a M4) usa <b>memória unificada</b>: a mesma memória rápida serve CPU e GPU. Por isso um Mac com muita memória roda modelos grandes que não caberiam numa GPU comum.</li>
+<li><b>NPU</b> (a "unidade de IA" dos notebooks novos) ajuda em modelos pequenos e em economia de bateria, mas o suporte nas ferramentas de LLM ainda é limitado.</li>
+<li>Os números da tabela são <b>tetos</b>: o real costuma ficar entre 50% e 80% deles.</li>
+</ul>
+
+<div class="quiz">
+<h3>Teste de fixação 2</h3>
+<ol>
+<li>Por que um Mac com 64 GB de memória unificada roda um modelo de 40 GB que não cabe numa RTX 4090?
+<details><summary>Ver resposta</summary><div>A 4090 tem só 24 GB de VRAM. No Mac, a GPU usa a mesma memória do sistema (unificada), então os 40 GB cabem, e com banda alta.</div></details></li>
+<li>O modelo tem 10 GB e sua GPU tem 8 GB de VRAM. O que dá para fazer?
+<details><summary>Ver resposta</summary><div>Usar uma quantização menor que caiba nos 8 GB, ou descarregar só parte das camadas na GPU (<code>-ngl</code> no llama.cpp) e deixar o resto na RAM. A segunda opção fica mais lenta que tudo na GPU, mas mais rápida que tudo na CPU.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 3 ===================== -->
+<section class="band" id="escolher"><div class="wrap">
+<h2>3. Como escolher modelo e máquina</h2>
+<div class="bula">
+  <div class="card g"><h4>Para este PC <span>16 GB, sem GPU</span></h4><dl>
+  <dt>Bom</dt><dd>Até 8B em Q4_K_M (3 a 5 tokens/s) e modelos de 1B a 3B (10 a 25 tokens/s)</dd>
+  <dt>Dá, devagar</dt><dd>14B em Q4 (~2 tokens/s)</dd>
+  <dt>Threads</dt><dd>Use o número de núcleos físicos (6 no i5-12400); mais que isso não ajuda na geração</dd></dl></div>
+  <div class="card"><h4>Mais RAM <span>16 → 32 GB</span></h4><dl>
+  <dt>Ganha</dt><dd>Cabe modelo maior (ex.: 32B em Q4)</dd>
+  <dt>Não ganha</dt><dd>Velocidade: a banda continua a mesma, e o modelo maior fica <b>mais lento</b></dd></dl></div>
+  <div class="card"><h4>Mais velocidade <span>o que muda o jogo</span></h4><dl>
+  <dt>Grátis</dt><dd>Colab com T4 para testes e para treinar (QLoRA, página 4)</dd>
+  <dt>Comprando</dt><dd>GPU com bastante VRAM (12 a 24 GB) ou Mac com memória unificada</dd></dl></div>
+</div>
+
+<div class="quiz">
+<h3>Teste de fixação 3</h3>
+<ol>
+<li>Você trocou 16 GB por 32 GB de RAM igual (mesma velocidade). O Qwen 7B Q4 fica mais rápido?
+<details><summary>Ver resposta</summary><div>Não. Ele já cabia; a banda é a mesma, então o teto de tokens por segundo também. Mais RAM só permite modelos maiores (que serão mais lentos).</div></details></li>
+<li>Seu i5 tem 6 núcleos e 12 threads. Quantas threads usar no llama.cpp?
+<details><summary>Ver resposta</summary><div>Comece com 6 (os núcleos físicos). Para gerar, mais threads disputam a mesma memória e não ajudam; no projeto, 12 threads geraram um pouco menos que 6.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== PROJETO ===================== -->
+<section class="band proj" id="projeto"><div class="wrap">
+<h2>Projeto prático: medir o seu PC</h2>
+<p class="txt"><b>Objetivo:</b> (1) medir a banda da sua RAM e prever o teto de tokens por segundo de vários modelos; (2) medir de verdade o Qwen 0.5B, separando "ler o prompt" de "gerar", com 1 a 12 threads.</p>
+<div class="meta">
+<div><b>Tempo</b>uns 10 minutos</div>
+<div><b>Onde roda</b>seu PC Windows, só CPU</div>
+<div><b>Custo</b>grátis</div>
+<div><b>Downloads</b>nenhum novo: usa o <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct">Qwen2.5-0.5B-Instruct</a> da página 1</div>
+<div><b>RAM</b>~3 GB livres; feche o que puder para medir melhor</div>
+</div>
+<p>O PC do nosso teste: Intel Core i5-12400 (6 núcleos, 12 threads) e 2 pentes DDR4-2400 de 8 GB. Para ver o seu: Gerenciador de Tarefas → Desempenho → CPU e Memória.</p>
+
+<h3>Pré-requisitos e instalação</h3>
+<div class="code"><pre><code data-src="p0"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p0">python -m venv .venv
+.venv\Scripts\activate
+pip install torch transformers numpy</script>
+
+<h3>Passo 1: <code>memoria.py</code></h3>
+<div class="code"><div class="lbl">memoria.py</div><pre><code data-src="p1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p1"># memoria.py — Passo 1: medir a velocidade da RAM e prever o teto de tokens por segundo
+# Sem download. Usa ~2 GB de RAM por alguns segundos.
+import time
+import torch
+
+N = 256 * 1024 * 1024                        # 256 M números float32 = 1 GiB por bloco
+a = torch.ones(N)
+b = torch.empty(N)
+b.copy_(a)                                   # aquece (o Windows só entrega a memória no 1º uso)
+
+melhor = 0.0
+for _ in range(5):
+    t = time.perf_counter()
+    b.copy_(a)                               # lê 1 GiB e escreve 1 GiB
+    melhor = max(melhor, 2 * a.numel() * 4 / (time.perf_counter() - t) / 1e9)
+print(f"Banda de memória medida (cópia, {torch.get_num_threads()} threads): {melhor:.1f} GB/s")
+del a, b
+
+# Para gerar 1 token, o modelo inteiro passa da RAM para a CPU uma vez.
+# Então: tokens por segundo <= banda / tamanho dos pesos. É um teto; o real fica abaixo.
+MODELOS = [("Qwen2.5 0.5B float32", 1.98), ("Qwen2.5 0.5B bf16", 0.99),
+           ("Qwen2.5 7B Q4_K_M", 4.68), ("Qwen2.5 7B Q8_0", 8.10),
+           ("Qwen2.5 14B Q4_K_M", 8.99), ("Qwen2.5 7B f16", 15.2)]
+print("\nTeto de velocidade de geração neste PC:")
+for nome, gb in MODELOS:
+    print(f"  {nome:<22} {gb:5.2f} GB -> no máximo {melhor / gb:5.1f} tokens/s")</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o1">Banda de memória medida (cópia, 6 threads): 25.4 GB/s
+
+Teto de velocidade de geração neste PC:
+  Qwen2.5 0.5B float32    1.98 GB -> no máximo  12.8 tokens/s
+  Qwen2.5 0.5B bf16       0.99 GB -> no máximo  25.6 tokens/s
+  Qwen2.5 7B Q4_K_M       4.68 GB -> no máximo   5.4 tokens/s
+  Qwen2.5 7B Q8_0         8.10 GB -> no máximo   3.1 tokens/s
+  Qwen2.5 14B Q4_K_M      8.99 GB -> no máximo   2.8 tokens/s
+  Qwen2.5 7B f16         15.20 GB -> no máximo   1.7 tokens/s</script>
+<p><b>O que observar:</b> a teoria do DDR4-2400 com 2 canais é 2.400 milhões × 8 bytes × 2 = 38,4 GB/s; medimos 25,4 GB/s (66%), normal na prática. Com isso, um 7B em Q4_K_M tem teto de 5,4 tokens/s neste PC e o 14B, de 2,8: dá para usar, mas devagar. O f16 do 7B, além de não caber (página 7), seria lentíssimo.</p>
+
+<h3>Passo 2: <code>velocidade.py</code></h3>
+<div class="code"><div class="lbl">velocidade.py</div><pre><code data-src="p2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p2"># velocidade.py — Passo 2: ler o prompt x gerar tokens, com 1 a 12 threads de CPU
+# Usa o Qwen2.5-0.5B-Instruct da página 1 (988 MB, já no cache). RAM: ~3 GB. Tempo: uns 5 minutos.
+import time
+import torch
+from transformers import AutoTokenizer, AutoModelForCausalLM
+
+NOME = "Qwen/Qwen2.5-0.5B-Instruct"
+tok = AutoTokenizer.from_pretrained(NOME)
+modelo = AutoModelForCausalLM.from_pretrained(NOME, dtype=torch.float32).eval()
+gb = sum(p.numel() * p.element_size() for p in modelo.parameters()) / 1e9
+
+texto = "O Brasil é um país de dimensões continentais, com grande diversidade cultural. " * 40
+prompt = tok(texto, return_tensors="pt").input_ids[:, :512]           # 512 tokens de entrada
+curto = tok("Era uma vez", return_tensors="pt")
+
+print(f"Pesos: {gb:.2f} GB em float32\n")
+print("threads | ler o prompt (512 tokens) | gerar 64 tokens")
+for n in [1, 2, 4, 6, 12]:
+    torch.set_num_threads(n)
+    with torch.no_grad():
+        modelo(prompt[:, :32])                                          # aquece
+        t = time.perf_counter()
+        modelo(prompt)                                                  # "prefill": tudo de uma vez
+        leitura = 512 / (time.perf_counter() - t)
+        t = time.perf_counter()
+        modelo.generate(**curto, max_new_tokens=64, min_new_tokens=64, do_sample=False,
+                        pad_token_id=tok.eos_token_id)                  # um token por vez
+        geracao = 64 / (time.perf_counter() - t)
+    print(f"{n:>7} | {leitura:>14.0f} tokens/s      | {geracao:>6.1f} tokens/s"
+          f"  (lendo {geracao * gb:4.1f} GB/s de pesos)")</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o2">Pesos: 1.98 GB em float32
+
+threads | ler o prompt (512 tokens) | gerar 64 tokens
+      1 |            103 tokens/s      |   10.1 tokens/s  (lendo 20.0 GB/s de pesos)
+      2 |            155 tokens/s      |   12.5 tokens/s  (lendo 24.7 GB/s de pesos)
+      4 |            231 tokens/s      |   13.0 tokens/s  (lendo 25.6 GB/s de pesos)
+      6 |            292 tokens/s      |   13.6 tokens/s  (lendo 26.9 GB/s de pesos)
+     12 |            406 tokens/s      |   12.8 tokens/s  (lendo 25.2 GB/s de pesos)</script>
+<p><b>O que observar:</b> as duas fases se comportam de jeitos opostos. <b>Ler o prompt</b> escala com as threads (103 → 406 tokens/s, quase 4 vezes): é conta. <b>Gerar</b> sobe de 10 para ~13 e para, mesmo com o dobro de threads; com 12 threads ficou até um pouco pior que com 6. A coluna da direita explica: com 2 threads ou mais, o modelo já puxa ~25 GB/s de pesos, a mesma banda medida no Passo 1. É a memória que manda. Ele chegou a passar um pouco do "teto" (13,6 contra 12,8) porque o Passo 1 mede uma <b>cópia</b> (ler e escrever), e a geração só lê, o que é um pouco mais rápido.</p>
+
+<h3>Se der erro</h3>
+<table class="stack">
+<thead><tr><th>Sintoma</th><th>Causa provável</th><th>Solução</th></tr></thead>
+<tbody>
+<tr><td>Números bem menores que os nossos</td><td>Programas abertos disputando CPU e memória, ou notebook economizando bateria</td><td>Feche programas, ligue na tomada e use o modo de energia "Melhor desempenho"</td></tr>
+<tr><td>Números variando entre execuções</td><td>Normal: o Windows faz outras coisas no fundo</td><td>Rode 2 ou 3 vezes e use o melhor resultado</td></tr>
+<tr><td><code>RuntimeError</code> de memória no Passo 1</td><td>Menos de ~3 GB livres</td><td>Diminua o <code>N</code> pela metade</td></tr>
+</tbody></table>
+
+<h3>Variação: medir com o llama.cpp</h3>
+<p>Com os executáveis do llama.cpp (variação da página 3), o <code>llama-bench</code> mede as duas fases: a coluna <code>pp512</code> é ler 512 tokens de prompt e a <code>tg128</code> é gerar 128. Compare <code>-t 6</code> com <code>-t 12</code> e um GGUF Q8_0 com um Q4_K_M.</p>
+<div class="code"><pre><code data-src="p3"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p3">.\llama-bench.exe -m caminho\qwen2.5-0.5b-instruct-q4_k_m.gguf -t 6,12</script>
+<p><span class="small" style="color:inherit">Esta variação não foi executada por nós.</span></p>
+</div></section>
+
+<!-- ===================== RESUMO ===================== -->
+<section class="band end" id="resumo"><div class="wrap">
+<h2>Resumo em 5 linhas</h2>
+<ol class="txt">
+<li>Ler o prompt é limitado pelo cálculo; gerar é limitado pela banda da memória.</li>
+<li>Teto da geração ≈ banda da memória ÷ tamanho dos pesos; quantizar acelera porque encolhe o divisor.</li>
+<li>Este PC: ~25 GB/s medidos → 7B em Q4 a ~5 tokens/s, modelos de 0,5B a 3B bem mais rápidos.</li>
+<li>GPU e Mac têm banda 10 a 100 vezes maior; a VRAM limita o tamanho, e dá para dividir camadas entre GPU e RAM.</li>
+<li>Mais RAM = modelos maiores, não mais rápidos; threads = núcleos físicos.</li>
+</ol>
+<p><b>Próximo assunto sugerido:</b> página 9, <b>Avaliação</b>: como saber se um modelo (ou o seu ajuste) é bom de verdade para a sua tarefa.</p>
+</div></section>
+
+<!-- ===================== FONTES ===================== -->
+<section class="band" id="fontes"><div class="wrap">
+<h2>Fontes</h2>
+<p class="small">Consultadas em dezembro de 2026. Especificações conforme os fabricantes; o desempenho real varia.</p>
+<ul class="src">
+<li><a href="https://github.com/ggml-org/llama.cpp/tree/master/tools/llama-bench">llama.cpp: llama-bench</a> · <a href="https://github.com/ggml-org/llama.cpp/discussions/4167">Discussão de desempenho do llama.cpp em Apple Silicon</a></li>
+<li><a href="https://www.intel.com/content/www/us/en/products/sku/134586/intel-core-i512400-processor-18m-cache-up-to-4-40-ghz/specifications.html">Intel Core i5-12400: especificações</a></li>
+<li><a href="https://www.nvidia.com/en-us/data-center/tesla-t4/">NVIDIA T4</a> · <a href="https://www.nvidia.com/en-us/data-center/h100/">NVIDIA H100</a> · <a href="https://www.nvidia.com/en-us/geforce/graphics-cards/40-series/rtx-4090/">RTX 4090</a></li>
+<li><a href="https://www.apple.com/macbook-pro/specs/">Apple MacBook Pro: especificações (banda de memória do M4 Max)</a></li>
+<li><a href="https://arxiv.org/abs/2211.17192">Leviathan et al. (2022): decodificação especulativa</a> (um truque para gerar mais rápido apesar do gargalo de memória)</li>
+<li><a href="https://docs.pytorch.org/docs/stable/generated/torch.set_num_threads.html">PyTorch: torch.set_num_threads</a></li>
+</ul>
+</div></section>
+
+<script>
+{
+  for (const c of document.querySelectorAll('code[data-src]')) {
+    const s = document.getElementById(c.dataset.src);
+    if (s) c.textContent = s.textContent.replace(/^\n/, '');
+  }
+  for (const b of document.querySelectorAll('.code button')) {
+    b.addEventListener('click', async () => {
+      const t = b.parentElement.querySelector('code').textContent;
+      try { await navigator.clipboard.writeText(t); b.textContent = 'Copiado'; }
+      catch (e) { b.textContent = 'Selecione e copie'; }
+      setTimeout(() => { b.textContent = 'Copiar'; }, 1800);
+    });
+  }
+}
+</script>
+<button type="button" class="ir-topo" hidden aria-label="Voltar ao topo da página">↑ Topo</button>
+<script>
+{
+  const b = document.querySelector('.ir-topo');
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)');
+  const ver = () => { b.hidden = scrollY < 600; };
+  addEventListener('scroll', ver, { passive: true });
+  ver();
+  b.addEventListener('click', () => {
+    scrollTo({ top: 0, behavior: calmo.matches ? 'auto' : 'smooth' });
+    document.getElementById('topo').focus({ preventScroll: true });   // teclado volta para o começo
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voz com IA: TTS e STT (Whisper, MMS, Piper)</title>
+<meta name="claude:search" content="Página de estudo em português sobre IA de voz: como o som vira números (taxa de amostragem, espectrograma mel), reconhecimento de fala (STT) com Whisper, síntese de fala (TTS) com VITS, MMS-TTS, Piper e Kokoro, métricas WER e fator de tempo real, normalização de texto e os cuidados com clonagem de voz e LGPD. Tem testes de fixação com respostas escondidas e um projeto prático em Python que faz o computador falar e ouvir em português na CPU.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/estilo.css?v=20261217">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<style>
+/* navegação desta página (fica aqui para não mexer no estilo.css) */
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+html{scroll-padding-top:0}                        /* quem compensa a barra agora é o scroll-margin abaixo */
+@media(min-width:900px){section[id]{scroll-margin-top:72px}}  /* altura da barra de seções fixa */
+#topo:focus{outline:none}
+.path .stage b a{color:var(--ink);text-decoration-thickness:2px}
+.path .stage b a:hover{color:var(--em)}
+.ir-topo{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:6;min-height:44px;padding:8px 16px;border-radius:22px;border:2px solid var(--bg);background:var(--ink);color:var(--bg);font:600 15px "Schibsted Grotesk",system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.ir-topo[hidden]{display:none}
+.ir-topo:hover{background:var(--em);color:var(--emInk)}
+.ir-topo:focus-visible{outline:3px solid var(--em);outline-offset:3px;box-shadow:0 0 0 8px var(--bg)}
+</style>
+</head>
+<body>
+
+<header class="band hero" id="topo" tabindex="-1">
+<div class="wrap grid">
+  <div>
+    <span class="tag">Trilha de estudos · Página 6 de 10</span>
+    <h1>Voz: o computador fala e ouve</h1>
+    <p><b>STT</b> (fala → texto) e <b>TTS</b> (texto → fala) são as duas pontas de um assistente de voz. Aqui você vê como o som vira números, como o Whisper transcreve e como um modelo de 36 milhões de parâmetros fala português na sua CPU. E por que <code>R$ 25,90</code> quebra tudo.</p>
+    <p class="small" style="color:inherit;opacity:.85">Tempo de leitura: uns 30 minutos. Projeto prático: uns 20 minutos na CPU do seu Windows (a maior parte é download).</p>
+  </div>
+  <div class="path" aria-label="O ciclo do projeto: texto, voz e texto de novo">
+    <div class="stage"><b><a href="#tts">1. Texto → voz</a></b>
+      <div class="box">MMS-TTS<small>36 M parâmetros · 4 a 5 vezes mais rápido que o tempo real</small></div>
+    </div>
+    <div class="stage"><b><a href="#som">2. Voz → números</a></b>
+      <div class="box p">Espectrograma mel<small>80 faixas × 3.000 fatias de 10 ms</small></div>
+    </div>
+    <div class="stage"><b><a href="#stt">3. Números → texto</a></b>
+      <div class="box e">Whisper<small>0% de erro em frase simples; números e "R$" derrubam</small></div>
+      <div class="arrow">o mesmo texto deveria voltar</div>
+    </div>
+  </div>
+</div>
+</header>
+
+<nav aria-label="Seções"><div class="scroll">
+<a href="#som">1. Som em números</a><a href="#stt">2. STT</a><a href="#tts">3. TTS</a><a href="#cuidados">4. Cuidados</a><a href="#projeto">Projeto prático</a><a href="#resumo">Resumo</a><a href="#fontes">Fontes</a><a href="../index.html">← Trilha</a>
+</div></nav>
+
+<!-- ===================== 1 ===================== -->
+<section class="band" id="som"><div class="wrap">
+<h2>1. Como o som vira números</h2>
+<div class="txt">
+<p>Som é ar vibrando. O microfone mede a pressão do ar muitas vezes por segundo, e cada medida vira um número. A lista desses números é a <b>forma de onda</b>.</p>
+<ul>
+<li><b>Taxa de amostragem:</b> quantas medidas por segundo. CD usa 44.100 Hz; para fala, <b>16.000 Hz</b> basta e é o que o Whisper e o MMS usam. 4 segundos de fala = 64 mil números.</li>
+<li><b>Bits por amostra:</b> o arquivo <code>.wav</code> comum guarda cada número em 16 bits (−32.768 a 32.767). Os modelos trabalham com float entre −1 e 1.</li>
+<li><b>Espectrograma mel:</b> em vez da onda crua, o áudio é cortado em fatias de 10 ms e, para cada fatia, mede-se a energia em 80 faixas de frequência. As faixas ficam espaçadas como o ouvido humano percebe (escala mel). Vira uma "imagem" de 80 linhas, e é ela que entra no Whisper.</li>
+</ul>
+<p>Analogia: a forma de onda é a gravação nota por nota; o espectrograma é a <b>partitura</b>, que mostra quais tons soam em cada instante.</p>
+</div>
+
+<div class="anat" aria-label="Do microfone ao modelo">
+  <div class="a" style="width:24%">Onda<small>16.000 números por segundo</small></div>
+  <div class="b" style="width:34%">Espectrograma mel<small>80 faixas × 100 fatias por segundo</small></div>
+  <div class="c">Modelo<small>encoder do Whisper (STT) · ou o caminho inverso no TTS</small></div>
+</div>
+
+<div class="quiz">
+<h3>Teste de fixação 1</h3>
+<ol>
+<li>Quantos números tem 1 minuto de fala a 16.000 Hz?
+<ul><li>a) 16.000</li><li>b) 96.000</li><li>c) 960.000</li><li>d) 44.100</li></ul>
+<details><summary>Ver resposta</summary><div><b>c.</b> 16.000 × 60 = 960.000 amostras. Em 16 bits, ~1,9 MB.</div></details></li>
+<li>Por que os modelos de fala usam espectrograma em vez da onda crua?
+<details><summary>Ver resposta</summary><div>O espectrograma é bem mais compacto (100 fatias por segundo, contra 16.000 amostras) e já mostra o que importa para a fala: quais frequências soam em cada momento, numa escala parecida com a do ouvido.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 2 ===================== -->
+<section class="band alt" id="stt"><div class="wrap">
+<h2>2. STT: de fala para texto</h2>
+<div class="txt">
+<p>O <b>Whisper</b> (OpenAI, 2022) é a referência aberta. Ele é um <b>encoder-decoder</b> (página 5): o encoder lê o espectrograma de até 30 segundos; o decoder gera os tokens do texto um a um, olhando para o encoder pela atenção. Foi treinado com 680 mil horas de áudio da internet em quase 100 línguas, e por isso funciona bem em português sem ajuste.</p>
+</div>
+
+<table class="stack">
+<thead><tr><th>Modelo</th><th>Parâmetros</th><th>Arquivo</th><th>Na CPU</th></tr></thead>
+<tbody>
+<tr><td><a href="https://huggingface.co/openai/whisper-tiny">whisper-tiny</a></td><td>39 M</td><td>151 MB</td><td>Muito rápido, erra bastante</td></tr>
+<tr><td><a href="https://huggingface.co/openai/whisper-base">whisper-base</a></td><td>74 M</td><td>290 MB</td><td>Rápido</td></tr>
+<tr><td><a href="https://huggingface.co/openai/whisper-small">whisper-small</a></td><td>244 M</td><td>967 MB</td><td>Bom equilíbrio para português</td></tr>
+<tr><td><a href="https://huggingface.co/openai/whisper-large-v3-turbo">whisper-large-v3-turbo</a></td><td>809 M</td><td>1,6 GB</td><td>Melhor qualidade; lento na CPU sem as ferramentas abaixo</td></tr>
+</tbody></table>
+
+<ul class="txt">
+<li><b>WER</b> (taxa de erro de palavras): (palavras trocadas + faltando + sobrando) ÷ palavras do texto certo. 0% é perfeito. Atenção: "quinze" × "15" conta como erro, então é comum <b>normalizar</b> os dois textos antes de comparar.</li>
+<li><b>Para rodar rápido na CPU:</b> <a href="https://github.com/SYSTRAN/faster-whisper">faster-whisper</a> (CTranslate2, int8, a quantização da página 3) ou <a href="https://github.com/ggml-org/whisper.cpp">whisper.cpp</a> (mesma família do llama.cpp, arquivos GGML).</li>
+<li><b>Armadilhas:</b> em silêncio ou ruído o Whisper pode <b>alucinar</b> frases inteiras ("Obrigado por assistir!"). Use detecção de voz (VAD) para cortar os trechos sem fala.</li>
+</ul>
+
+<div class="code"><div class="lbl">Transcrever um arquivo com a pipeline da transformers</div><pre><code data-src="s1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="s1">from transformers import pipeline
+stt = pipeline("automatic-speech-recognition", model="openai/whisper-base")
+print(stt("minha_gravacao.wav", generate_kwargs={"language": "pt", "task": "transcribe"})["text"])
+# arquivos que não são .wav (mp3, m4a) precisam do ffmpeg instalado no sistema</script>
+
+<div class="quiz">
+<h3>Teste de fixação 2</h3>
+<ol>
+<li>Texto certo: "o gato subiu no telhado" (5 palavras). Transcrição: "o pato subiu telhado". Qual o WER?
+<details><summary>Ver resposta</summary><div>1 troca (gato → pato) + 1 falta (no) = 2 erros ÷ 5 palavras = <b>40%</b>.</div></details></li>
+<li>Por que o Whisper é chamado de encoder-decoder?
+<details><summary>Ver resposta</summary><div>Um encoder lê o áudio inteiro (o espectrograma) de uma vez, olhando para os dois lados; um decoder gera o texto token a token, consultando o encoder pela atenção. É a mesma ideia do T5, da página 5.</div></details></li>
+<li>Seu Whisper escreve frases que ninguém falou nos trechos de silêncio. O que fazer?
+<details><summary>Ver resposta</summary><div>Usar VAD (detecção de voz) para mandar só os trechos com fala, por exemplo o filtro <code>vad_filter=True</code> do faster-whisper.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 3 ===================== -->
+<section class="band" id="tts"><div class="wrap">
+<h2>3. TTS: de texto para fala</h2>
+<div class="txt">
+<p>O caminho clássico tem três etapas: <b>normalizar o texto</b> ("R$ 25,90" → "vinte e cinco reais e noventa centavos"), transformar letras em sons (<b>fonemas</b>) e gerar o áudio (um modelo acústico + um <b>vocoder</b>, que transforma o espectrograma em onda). Modelos como o <b>VITS</b> fazem as duas últimas de uma vez, de ponta a ponta.</p>
+</div>
+
+<table class="stack">
+<thead><tr><th>Modelo</th><th>Português</th><th>Licença</th><th>Para que serve</th></tr></thead>
+<tbody>
+<tr><td><a href="https://huggingface.co/facebook/mms-tts-por">MMS-TTS</a> (Meta, VITS)</td><td>Sim (1 voz, treinada com leituras de textos religiosos)</td><td>CC-BY-NC 4.0, só uso não comercial</td><td>Estudar: roda na transformers, 145 MB. É o do projeto</td></tr>
+<tr><td><a href="https://huggingface.co/rhasspy/piper-voices">Piper</a> (VITS em ONNX)</td><td>Sim, vozes pt_BR</td><td>Varia por voz (veja o card de cada uma)</td><td>Assistentes locais, muito rápido na CPU e no Raspberry Pi</td></tr>
+<tr><td><a href="https://huggingface.co/hexgrad/Kokoro-82M">Kokoro-82M</a></td><td>Sim, vozes pt-BR</td><td>Apache 2.0</td><td>Qualidade alta para o tamanho (82 M)</td></tr>
+<tr><td>XTTS-v2, F5-TTS</td><td>Sim</td><td>Restritivas (ex.: só não comercial)</td><td>Clonagem de voz a partir de segundos de áudio: veja a seção 4</td></tr>
+</tbody></table>
+
+<ul class="txt">
+<li><b>Fator de tempo real</b> (RTF): tempo para gerar ÷ duração do áudio. Abaixo de 1, dá para falar "ao vivo". No projeto, o MMS gerou 4 s de fala em ~0,9 s (RTF ≈ 0,22).</li>
+<li><b>Normalização é metade do trabalho.</b> No projeto, o MMS simplesmente <b>apagou</b> o "3", o "kg", o "$" e parte do "25,90", porque esses símbolos não estão no vocabulário dele. Sempre escreva números e siglas por extenso antes de mandar para o TTS (há bibliotecas como <code>num2words</code>, que tem português).</li>
+<li>Os melhores TTS novos geram <b>tokens de áudio</b> (de um codec neural) com um modelo parecido com um LLM, e depois um decodificador volta para a onda.</li>
+</ul>
+
+<div class="quiz">
+<h3>Teste de fixação 3</h3>
+<ol>
+<li>O que faz o vocoder?
+<details><summary>Ver resposta</summary><div>Transforma uma representação intermediária (normalmente um espectrograma) na forma de onda que vai para o alto-falante.</div></details></li>
+<li>Um TTS gerou 10 s de áudio em 2 s. Qual o RTF, e dá para usar em tempo real?
+<details><summary>Ver resposta</summary><div>RTF = 2 ÷ 10 = 0,2. Sim: gera 5 vezes mais rápido do que a fala toca.</div></details></li>
+<li>Você vai fazer um produto comercial com voz em português. O MMS-TTS serve?
+<details><summary>Ver resposta</summary><div>Não: a licença CC-BY-NC proíbe uso comercial. Procure uma voz com licença aberta, como o Kokoro (Apache 2.0) ou uma voz do Piper cuja licença permita.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== 4 ===================== -->
+<section class="band alt" id="cuidados"><div class="wrap">
+<h2>4. Clonagem de voz e cuidados</h2>
+<div class="txt">
+<p>Com poucos segundos de gravação, modelos modernos imitam a voz de uma pessoa. Isso é útil (devolver a voz a quem perdeu a fala) e perigoso (golpes do tipo "mãe, perdi o celular, me manda um Pix").</p>
+</div>
+<div class="note"><b>Regras desta trilha:</b> só use a <b>sua</b> voz ou a de quem deu autorização por escrito para aquele uso. Nunca clone a voz de terceiros, famosos ou não. Pela LGPD, a voz usada para identificar alguém é dado biométrico, ou seja, <b>dado pessoal sensível</b>. Avise quando um áudio for sintético e não versione gravações no Git (o <code>.gitignore</code> deste repositório já bloqueia <code>.wav</code> e <code>.mp3</code>).</div>
+
+<div class="quiz">
+<h3>Teste de fixação 4</h3>
+<ol>
+<li>Um amigo pede para você clonar a voz de um cantor famoso "só de brincadeira". Pode?
+<details><summary>Ver resposta</summary><div>Não. Sem a autorização do dono da voz, é uso de dado pessoal sensível de terceiro, e pode violar direitos de imagem e de personalidade, além dos termos de licença dos modelos.</div></details></li>
+<li>Por que gravações não devem ir para o repositório Git?
+<details><summary>Ver resposta</summary><div>São arquivos pesados e, principalmente, podem conter dados pessoais (voz, nomes, conversas). Uma vez no histórico do Git, é difícil apagar de verdade.</div></details></li>
+</ol></div>
+</div></section>
+
+<!-- ===================== PROJETO ===================== -->
+<section class="band proj" id="projeto"><div class="wrap">
+<h2>Projeto prático: o computador fala e depois ouve</h2>
+<p class="txt"><b>Objetivo:</b> gerar 4 frases em português com um TTS (voz sintética, de ninguém), depois transcrever esses áudios com o Whisper em 3 tamanhos e medir o erro (WER). O texto deveria voltar igual; onde não volta, há uma lição.</p>
+<div class="meta">
+<div><b>Tempo</b>uns 20 minutos (a maior parte é download)</div>
+<div><b>Onde roda</b>seu PC Windows, só CPU</div>
+<div><b>Custo</b>grátis</div>
+<div><b>Downloads</b><a href="https://huggingface.co/facebook/mms-tts-por">mms-tts-por</a> (145 MB), Whisper <a href="https://huggingface.co/openai/whisper-tiny">tiny</a> (151 MB), <a href="https://huggingface.co/openai/whisper-base">base</a> (290 MB) e <a href="https://huggingface.co/openai/whisper-small">small</a> (967 MB)</div>
+<div><b>RAM</b>~2 GB</div>
+</div>
+
+<h3>Pré-requisitos e instalação</h3>
+<p>Python 3.10 ou mais novo. Numa pasta vazia, por exemplo <code>C:\estudos\voz</code>:</p>
+<div class="code"><pre><code data-src="p0"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p0">python -m venv .venv
+.venv\Scripts\activate
+pip install torch transformers numpy scipy sentencepiece</script>
+
+<h3>Passo 1: <code>falar.py</code> (TTS)</h3>
+<div class="code"><div class="lbl">falar.py</div><pre><code data-src="p1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p1"># falar.py — Passo 1: texto -> voz (TTS) com o MMS-TTS em português, na CPU
+# Download na 1ª vez: facebook/mms-tts-por (145 MB). Licença CC-BY-NC 4.0 (uso não comercial).
+# Gera voz sintética; não clona a voz de ninguém. Os .wav vão para saida/ (fora do git).
+import os, time
+import numpy as np
+import scipy.io.wavfile as wavfile
+import torch
+from transformers import VitsModel, AutoTokenizer
+
+FRASES = [
+    "O Brasil é o maior país da América do Sul.",
+    "A reunião foi marcada para as quinze horas de quinta-feira.",
+    "Comprei 3 kg de arroz por R$ 25,90.",             # números e símbolos: veja o que acontece
+    "Comprei três quilos de arroz por vinte e cinco reais e noventa centavos.",
+]
+
+if __name__ == "__main__":
+    tok = AutoTokenizer.from_pretrained("facebook/mms-tts-por")
+    modelo = VitsModel.from_pretrained("facebook/mms-tts-por").eval()
+    taxa = modelo.config.sampling_rate
+    print(f"Modelo VITS: {sum(p.numel() for p in modelo.parameters()) / 1e6:.0f} M parâmetros | áudio a {taxa} Hz")
+
+    os.makedirs("saida", exist_ok=True)
+    torch.manual_seed(0)                                   # o VITS sorteia a entonação; fixamos a semente
+    for i, frase in enumerate(FRASES, 1):
+        entrada = tok(frase, return_tensors="pt")
+        print(f"\n{i}. {frase}\n   o modelo lê: {tok.decode(entrada.input_ids[0])!r}")
+        t = time.perf_counter()
+        with torch.no_grad():
+            onda = modelo(**entrada).waveform[0].numpy()
+        gasto = time.perf_counter() - t
+        duracao = len(onda) / taxa
+        wavfile.write(f"saida/frase{i}.wav", taxa, (onda * 32767).clip(-32768, 32767).astype(np.int16))
+        print(f"   {duracao:.1f} s de áudio em {gasto:.2f} s -> {duracao / gasto:.0f}x mais rápido que o tempo real"
+              f" | saida/frase{i}.wav")</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o1"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o1">Modelo VITS: 36 M parâmetros | áudio a 16000 Hz
+
+1. O Brasil é o maior país da América do Sul.
+   o modelo lê: 'o brasil é o maior país da américa do sul'
+   4.1 s de áudio em 0.90 s -> 5x mais rápido que o tempo real | saida/frase1.wav
+
+2. A reunião foi marcada para as quinze horas de quinta-feira.
+   o modelo lê: 'a reunião foi marcada para as quinze horas de quinta-feira'
+   4.2 s de áudio em 0.95 s -> 4x mais rápido que o tempo real | saida/frase2.wav
+
+3. Comprei 3 kg de arroz por R$ 25,90.
+   o modelo lê: 'comprei  g de arroz por r 2'
+   2.2 s de áudio em 0.48 s -> 5x mais rápido que o tempo real | saida/frase3.wav
+
+4. Comprei três quilos de arroz por vinte e cinco reais e noventa centavos.
+   o modelo lê: 'comprei três quilos de arroz por vinte e cinco reais e noventa centavos'
+   5.5 s de áudio em 1.26 s -> 4x mais rápido que o tempo real | saida/frase4.wav</script>
+<p><b>O que observar:</b> o modelo gera cada frase 4 a 5 vezes mais rápido que o tempo de fala, mesmo na CPU. Ouça os arquivos em <code>saida/</code> e tire a sua conclusão sobre a pronúncia. A linha "o modelo lê" mostra o que o tokenizador do MMS manteve: na frase 3, sumiram o "3", o "k" de "kg", o "$" e o "5,90". O áudio saiu com só 2,2 s. A frase 4, com tudo por extenso, saiu completa.</p>
+
+<h3>Passo 2: <code>ouvir.py</code> (STT e WER)</h3>
+<div class="code"><div class="lbl">ouvir.py</div><pre><code data-src="p2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p2"># ouvir.py — Passo 2: voz -> texto (STT) com o Whisper, ouvindo os áudios do Passo 1
+# Downloads na 1ª vez: whisper-tiny (151 MB), whisper-base (290 MB), whisper-small (967 MB).
+import re, time
+import numpy as np
+import scipy.io.wavfile as wavfile
+import torch
+from transformers import WhisperProcessor, WhisperForConditionalGeneration
+from falar import FRASES        # o texto original de cada áudio (só importa a lista; não gera de novo)
+
+
+def palavras(t):
+    return re.sub(r"[^\w\s]", " ", t.lower()).split()
+
+
+def wer(ref, hip):
+    """Taxa de erro de palavras: (trocas + faltas + sobras) / palavras do original."""
+    r, h = palavras(ref), palavras(hip)
+    d = list(range(len(h) + 1))                          # distância de edição, linha a linha
+    for i in range(1, len(r) + 1):
+        ant, d[0] = d[0], i
+        for j in range(1, len(h) + 1):
+            ant, d[j] = d[j], min(d[j] + 1, d[j - 1] + 1, ant + (r[i - 1] != h[j - 1]))
+    return d[len(h)] / len(r)
+
+
+audios = []
+for i in range(1, len(FRASES) + 1):
+    taxa, onda = wavfile.read(f"saida/frase{i}.wav")
+    audios.append(onda.astype(np.float32) / 32768)       # Whisper quer números entre -1 e 1, a 16 kHz
+
+for nome in ["openai/whisper-tiny", "openai/whisper-base", "openai/whisper-small"]:
+    proc = WhisperProcessor.from_pretrained(nome)
+    modelo = WhisperForConditionalGeneration.from_pretrained(nome).eval()
+    n = sum(p.numel() for p in modelo.parameters()) / 1e6
+    print(f"\n=== {nome} ({n:.0f} M parâmetros)")
+    erros, t = [], time.perf_counter()
+    for frase, onda in zip(FRASES, audios):
+        mel = proc(onda, sampling_rate=16000, return_tensors="pt").input_features
+        with torch.no_grad():
+            ids = modelo.generate(mel, language="pt", task="transcribe")
+        texto = proc.batch_decode(ids, skip_special_tokens=True)[0].strip()
+        erros.append(wer(frase, texto))
+        print(f"  WER {erros[-1]:4.0%} | {texto}")
+    duracao = sum(len(a) for a in audios) / 16000
+    gasto = time.perf_counter() - t
+    print(f"  WER médio {np.mean(erros):.0%} | {duracao:.0f} s de áudio em {gasto:.1f} s")
+
+print(f"\nO que entra no Whisper: espectrograma mel {tuple(mel.shape)} = 80 faixas de frequência x 3000 "
+      "fatias de 10 ms (30 s; o áudio curto é completado com silêncio)")</script>
+<div class="code"><div class="lbl">Saída do nosso teste</div><pre><code data-src="o2"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="o2">
+=== openai/whisper-tiny (38 M parâmetros)
+  WER   0% | O Brasil é o maior país da América do Sul.
+  WER  18% | A remia foi marcada para as 15 horas de quinta feira.
+  WER  89% | Comprei o dia a hospital, Harry.
+  WER  38% | Comprei 3 kg de arroz por 20 e 5 reais e 90 centavos.
+  WER médio 36% | 16 s de áudio em 1.2 s
+
+=== openai/whisper-base (73 M parâmetros)
+  WER   0% | O Brasil é o maior país da América do Sul.
+  WER  18% | A remião foi marcada para as 15 horas de quinta-feira.
+  WER  67% | Compreio de arroz por raro.
+  WER  31% | Comprei 3 quilos de arroz por 20 e 5 reais e 90 centavos.
+  WER médio 29% | 16 s de áudio em 2.3 s
+
+=== openai/whisper-small (242 M parâmetros)
+  WER   0% | O Brasil é o maior país da América do Sul.
+  WER  18% | A reamião foi marcada para as 15 horas de quinta-feira
+  WER  56% | Comprei de Arroz por Herê.
+  WER  54% | Comprei 3 quilos de arroz por 20,5,90 reais.
+  WER médio 32% | 16 s de áudio em 7.2 s
+
+O que entra no Whisper: espectrograma mel (1, 80, 3000) = 80 faixas de frequência x 3000 fatias de 10 ms (30 s; o áudio curto é completado com silêncio)</script>
+<p><b>O que observar:</b></p>
+<ul class="txt">
+<li><b>Frase 1:</b> os três acertaram tudo (WER 0%).</li>
+<li><b>Frase 2:</b> 18% (2 erros em 11 palavras) nos três. Um erro é de <b>normalização</b>: o Whisper escreve "15", o original diz "quinze", e o WER conta como erro. O outro é "reunião", ouvido como "remia/remião" pelos três: como os três erram do mesmo jeito, o mais provável é que a pronúncia do TTS nessa palavra seja o problema, e não o Whisper.</li>
+<li><b>Frase 3:</b> lixo ("hospital, Harry", "raro"). O áudio já saiu sem metade das palavras no Passo 1: <b>erro na entrada vira erro na saída</b>.</li>
+<li><b>Frase 4:</b> o Whisper escreveu os números com algarismos ("20 e 5 reais"), de novo contando como erro. O small juntou tudo em "20,5,90".</li>
+<li><b>Tamanho não é tudo:</b> o small (242 M) foi 6 vezes mais lento que o tiny e não teve o menor WER médio aqui. Com 4 frases de voz sintética, a amostra é pequena demais para decidir. Para escolher modelo, teste com áudios <b>do seu caso</b>, de preferência dezenas.</li>
+</ul>
+
+<h3>Se der erro</h3>
+<table class="stack">
+<thead><tr><th>Mensagem</th><th>Causa provável</th><th>Solução</th></tr></thead>
+<tbody>
+<tr><td><code>FileNotFoundError: saida/frase1.wav</code></td><td>Rodou o Passo 2 antes do 1</td><td>Rode <code>python falar.py</code> primeiro</td></tr>
+<tr><td>Erro pedindo <code>ffmpeg</code></td><td>Você passou um arquivo de áudio (mp3, m4a) direto para a pipeline</td><td>Instale o ffmpeg ou converta para .wav 16 kHz; os scripts daqui leem .wav com scipy e não precisam dele</td></tr>
+<tr><td>Aviso sobre <code>generation_config</code></td><td>Mudança interna da transformers</td><td>Pode ignorar</td></tr>
+<tr><td>Transcrição sai em inglês ou traduzida</td><td>Idioma não informado</td><td>Passe <code>language="pt", task="transcribe"</code></td></tr>
+</tbody></table>
+
+<h3>Variação: transcrever a sua própria voz</h3>
+<p>Grave você mesmo (a sua voz é dado seu) com o gravador do Windows e salve como .wav. Ou use o microfone pelo Python com <code>pip install sounddevice</code>:</p>
+<div class="code"><pre><code data-src="p3"></code></pre><button type="button">Copiar</button></div>
+<script type="text/plain" id="p3">import sounddevice as sd, scipy.io.wavfile as wavfile
+print("Fale por 5 segundos...")
+audio = sd.rec(5 * 16000, samplerate=16000, channels=1, dtype="int16")
+sd.wait()
+wavfile.write("saida/minha_voz.wav", 16000, audio)   # depois transcreva como no ouvir.py</script>
+<p><span class="small" style="color:inherit">Esta variação não foi executada por nós.</span></p>
+</div></section>
+
+<!-- ===================== RESUMO ===================== -->
+<section class="band end" id="resumo"><div class="wrap">
+<h2>Resumo em 5 linhas</h2>
+<ol class="txt">
+<li>Áudio de fala = 16.000 números por segundo; os modelos preferem o espectrograma mel (80 faixas × 100 fatias por segundo).</li>
+<li>STT: o Whisper (encoder-decoder) transcreve português bem; faster-whisper e whisper.cpp deixam rápido na CPU.</li>
+<li>TTS: normalizar o texto (números, siglas, símbolos) é tão importante quanto o modelo; VITS, Piper e Kokoro rodam na CPU.</li>
+<li>Meça com WER (normalizando os textos) e com o fator de tempo real; teste com áudios do seu caso.</li>
+<li>Voz é dado pessoal sensível: só a sua ou com autorização, nunca clone terceiros, e não versione gravações.</li>
+</ol>
+<p><b>Próximo assunto sugerido:</b> página 7, <b>Ecossistema</b> (Hugging Face, Ollama, LM Studio, llama.cpp, vLLM e as APIs): onde achar, como escolher e como rodar cada modelo.</p>
+</div></section>
+
+<!-- ===================== FONTES ===================== -->
+<section class="band" id="fontes"><div class="wrap">
+<h2>Fontes</h2>
+<p class="small">Consultadas em dezembro de 2026. Versões de bibliotecas mudam rápido: se um comando falhar, confira a documentação oficial.</p>
+<ul class="src">
+<li><a href="https://arxiv.org/abs/2212.04356">Radford et al. (2022): Whisper</a> · <a href="https://huggingface.co/docs/transformers/model_doc/whisper">Hugging Face: Whisper</a></li>
+<li><a href="https://arxiv.org/abs/2305.13516">Pratap et al. (2023): MMS, fala em mais de 1.000 línguas</a> · <a href="https://huggingface.co/docs/transformers/model_doc/mms">Hugging Face: MMS</a></li>
+<li><a href="https://arxiv.org/abs/2106.06103">Kim et al. (2021): VITS</a> · <a href="https://huggingface.co/docs/transformers/model_doc/vits">Hugging Face: VITS</a></li>
+<li><a href="https://huggingface.co/learn/audio-course">Hugging Face Audio Course</a> (curso gratuito de áudio com transformers)</li>
+<li><a href="https://github.com/SYSTRAN/faster-whisper">faster-whisper</a> · <a href="https://github.com/ggml-org/whisper.cpp">whisper.cpp</a> · <a href="https://huggingface.co/rhasspy/piper-voices">Piper voices</a> · <a href="https://huggingface.co/hexgrad/Kokoro-82M">Kokoro-82M</a></li>
+<li><a href="https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm">Lei 13.709/2018 (LGPD)</a>, art. 5º, II (dado pessoal sensível, incluindo biométrico)</li>
+</ul>
+</div></section>
+
+<script>
+{
+  for (const c of document.querySelectorAll('code[data-src]')) {
+    const s = document.getElementById(c.dataset.src);
+    if (s) c.textContent = s.textContent.replace(/^\n/, '');
+  }
+  for (const b of document.querySelectorAll('.code button')) {
+    b.addEventListener('click', async () => {
+      const t = b.parentElement.querySelector('code').textContent;
+      try { await navigator.clipboard.writeText(t); b.textContent = 'Copiado'; }
+      catch (e) { b.textContent = 'Selecione e copie'; }
+      setTimeout(() => { b.textContent = 'Copiar'; }, 1800);
+    });
+  }
+}
+</script>
+<button type="button" class="ir-topo" hidden aria-label="Voltar ao topo da página">↑ Topo</button>
+<script>
+{
+  const b = document.querySelector('.ir-topo');
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)');
+  const ver = () => { b.hidden = scrollY < 600; };
+  addEventListener('scroll', ver, { passive: true });
+  ver();
+  b.addEventListener('click', () => {
+    scrollTo({ top: 0, behavior: calmo.matches ? 'auto' : 'smooth' });
+    document.getElementById('topo').focus({ preventScroll: true });   // teclado volta para o começo
+  });
+}
+</script>
+</body>
+</html>
